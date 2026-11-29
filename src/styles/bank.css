@@ -1,0 +1,53 @@
+/* Bank: de lijst met transacties, de filters en het venster "Transactie koppelen". */
+.btn.small{min-height:32px;padding:3px 12px;font-size:.85rem}
+a.btn{display:inline-flex;align-items:center;text-decoration:none}
+.grow{flex:1 1 auto;min-width:0}
+.neg{color:var(--bad)}
+.okc{color:var(--good)}
+.warn{color:var(--warn)}
+.sub.warn{color:var(--warn)}
+
+.txfilters{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}
+.txfilters .f{min-width:120px}
+.txfilters .f.grow{flex:1 1 220px}
+.txfilters .f.amt{width:120px;min-width:100px}
+.seg{flex-wrap:wrap}
+
+.txlist{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:hidden}
+.txrow{border-left:3px solid transparent;display:grid;grid-template-columns:96px minmax(0,1fr) minmax(0,220px) 110px auto;gap:6px 14px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.txrow:last-child{border-bottom:0}
+.txrow[data-status="open"]{border-left:3px solid var(--lamp)}
+.txdate{color:var(--ink-2);font-size:.85rem;white-space:nowrap}
+.txmain{display:flex;flex-direction:column;min-width:0}
+.txmain b{overflow-wrap:anywhere;font-weight:600}
+.txmain .sub,.txstatus .sub{display:block;color:var(--ink-2);font-size:.82rem;overflow-wrap:anywhere}
+.txstatus .sub.warn{color:var(--warn)}
+.txstatus{display:flex;flex-direction:column;gap:2px;align-items:flex-start;min-width:0}
+.txamt{text-align:right;white-space:nowrap}
+@media (max-width:760px){
+  .txrow{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"main amt" "date date" "status status" "act act";gap:4px 12px}
+  .txrow>.txdate{grid-area:date}
+  .txrow>.txmain{grid-area:main}
+  .txrow>.txamt{grid-area:amt;align-self:start}
+  .txrow>.txstatus{grid-area:status}
+  .txrow>.btn{grid-area:act;justify-self:start;margin-top:4px}
+}
+
+/* venster */
+.modal-back{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.45)}
+.modal{position:fixed;z-index:51;left:50%;top:50%;transform:translate(-50%,-50%);width:min(680px,calc(100vw - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:12px;padding:18px}
+.modal-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.modal-body{display:flex;flex-direction:column;gap:14px}
+.txsummary{display:flex;gap:12px;align-items:center;background:var(--bg);border-radius:8px;padding:10px 12px}
+.txsummary .txmain{flex:1}
+.curstatus{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.curstatus .sub{display:block;font-size:.82rem;color:var(--ink-2)}
+.picklist{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:8px;max-height:260px;overflow:auto}
+.picklist li{display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+.picklist li:last-child{border-bottom:0}
+.picklist .sub{display:block;color:var(--ink-2);font-size:.82rem;overflow-wrap:anywhere}
+.pickrow{display:flex;gap:10px;align-items:center;width:100%;cursor:pointer}
+.sums{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:.9rem;color:var(--ink-2)}
+.sums b{font-family:var(--mono);font-weight:500;color:inherit}
+.sums span:not(.okc):not(.warn) b{color:var(--ink)}
+.modal .form{box-shadow:none}

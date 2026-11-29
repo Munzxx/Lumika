@@ -1,0 +1,21 @@
+/* The start screen (ui/gate.js): choose where the data is kept, unlock the vault. */
+.gate{min-height:100vh;display:flex;align-items:flex-start;justify-content:center;padding:max(24px,env(safe-area-inset-top,0px)) 16px max(24px,env(safe-area-inset-bottom,0px))}
+.gate[hidden]{display:none}
+.gate-card{width:100%;max-width:560px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:14px;margin-top:6vh}
+.gate-card .logo{display:flex;align-items:center;gap:10px;font:700 1.6rem var(--display);color:var(--brand)}
+.gate-card .logo svg{width:36px;height:36px}
+.gate-card h1{margin:0;font-size:1.35rem}
+.gate-card form{display:flex;flex-direction:column;gap:12px}
+.gate-choices{display:flex;flex-direction:column;gap:10px}
+.gate .btn.choice{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:12px 16px;min-height:0}
+.gate .btn.choice span{font-weight:400;font-size:.85rem;opacity:.85}
+.gate .btn.small{min-height:32px;padding:2px 10px;font-size:.85rem}
+.gate-error{margin:0;padding:10px 12px;border-radius:6px;background:var(--bad-bg);color:var(--bad)}
+.gate-note{margin:0;padding:10px 12px;border-radius:6px;background:var(--wash)}
+.recovery-code{font:600 1.1rem/1.6 var(--mono);word-break:break-all;padding:14px;border:2px dashed var(--warn);border-radius:8px;background:var(--warn-bg);color:var(--ink);user-select:all}
+.gate .check{display:flex;gap:10px;align-items:flex-start}
+.syncchip{font-size:.78rem;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--ink-2);white-space:nowrap}
+.syncchip.ok{color:var(--good);border-color:var(--good)}
+.syncchip.warn{color:var(--warn);border-color:var(--warn)}
+.syncchip.bad{color:var(--bad);border-color:var(--bad)}
+.banner.bad{background:var(--bad-bg);color:var(--bad)}

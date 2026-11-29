@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "setup": true,
+  "demo": false,
+  "company": { "name": "Oud Bedrijf", "kvk": "", "btw": "", "kor": false, "payDays": 14, "autoNumber": true, "reservePct": 0, "lastBackup": 0,
+    "modules": { "uren": true, "webshop": false, "verhuur": false, "transport": false } },
+  "contacts": [],
+  "entries": [
+    { "id": "e1", "type": "inc", "date": "2026-03-01", "party": "Klant", "desc": "Werk", "amount": 450.5, "vatRate": 21, "status": "open", "due": "2026-03-15", "number": "2026-0001", "createdAt": 1, "x": {} },
+    { "id": "e2", "type": "exp", "date": "2026-03-02", "party": "Shop", "desc": "Doos", "amount": 19.99, "vatRate": 21, "cat": "Overig", "bizPct": 50, "receipt": true, "createdAt": 2, "x": {} },
+    { "id": "h1", "type": "hrs", "date": "2026-03-03", "hours": 1.5, "act": "Overig", "note": "", "createdAt": 3 }
+  ],
+  "recurring": [],
+  "rentals": [],
+  "vehicles": []
+}

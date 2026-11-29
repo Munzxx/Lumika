@@ -1,0 +1,9 @@
+name = "lumika-bunq-proxy"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+# "production" talks to the real bunq. "sandbox" is for testing with bunq's test environment.
+BUNQ_ENV = "production"
+# Which page may use this Worker, for example "https://jouw-naam.github.io". "*" allows every page.
+ALLOWED_ORIGIN = "*"

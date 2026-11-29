@@ -1,0 +1,38 @@
+name: Lumika release tags
+
+# Creates a tag and a GitHub release for every version in package.json that has none yet
+# (v1.1, v2.0, v3.0, ...). Runs when the version changes, or by hand from the Actions tab.
+# Needed because the Claude sessions that write this code cannot create tags or releases themselves.
+
+on:
+  push:
+    branches: [main]
+    paths: ['package.json']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Create missing tags and releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for sha in $(git log --reverse --format=%H -- package.json); do
+            version=$(git show "$sha:package.json" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8")).version)')
+            tag="v${version%.*}"   # 3.0.0 -> v3.0
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "$tag exists, skipping"
+              continue
+            fi
+            echo "Creating $tag at $sha"
+            gh release create "$tag" --target "$sha" --title "Lumika ${version%.*}" --generate-notes
+            git fetch --tags --quiet
+          done

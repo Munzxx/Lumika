@@ -1,0 +1,33 @@
+/* Design tokens: colours, fonts and the dark theme. */
+:root{
+  --bg:#F1F4F5;
+  --surface:#FFFFFF;
+  --ink:#0F2428;
+  --ink-2:#51666B;
+  --line:#D6DFE1;
+  --brand:#0E5A62;
+  --brand-ink:#FFFFFF;
+  --wash:#E1EEF0;
+  --lamp:#F4B63F;
+  --bar2:#9DB0B4;
+  --good:#1D7A50; --good-bg:#DCF1E5;
+  --warn:#8A5200; --warn-bg:#FBEACB;
+  --bad:#B3261E;  --bad-bg:#FADAD7;
+  --display:'Familjen Grotesk','Helvetica Neue',Arial,sans-serif;
+  --body:'Public Sans','Helvetica Neue',Arial,sans-serif;
+  --mono:'DM Mono',ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0D1618; --surface:#142124; --ink:#E4EEF0; --ink-2:#93A9AE; --line:#24373B;
+    --brand:#5CC0C8; --brand-ink:#06181A; --wash:#1A2F33; --bar2:#58727A;
+    --good:#5CCB94; --good-bg:#16352A; --warn:#E7A94A; --warn-bg:#382C12; --bad:#F28B82; --bad-bg:#3E1E1C;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0D1618; --surface:#142124; --ink:#E4EEF0; --ink-2:#93A9AE; --line:#24373B;
+  --brand:#5CC0C8; --brand-ink:#06181A; --wash:#1A2F33; --bar2:#58727A;
+  --good:#5CCB94; --good-bg:#16352A; --warn:#E7A94A; --warn-bg:#382C12; --bad:#F28B82; --bad-bg:#3E1E1C;
+  color-scheme:dark;
+}

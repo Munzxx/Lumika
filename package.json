@@ -1,0 +1,29 @@
+{
+  "name": "lumika",
+  "version": "6.0.0",
+  "private": true,
+  "description": "Bookkeeping for small Dutch businesses, with switchable sector modules",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "check:syntax": "node scripts/check-syntax.mjs",
+    "test": "node --test \"tests/unit/**/*.test.js\"",
+    "build": "node scripts/build.mjs",
+    "test:e2e": "node tests/e2e/smoke.mjs && node tests/e2e/vault-app.mjs && node tests/e2e/vault-lab.mjs",
+    "verify": "npm run lint && npm run check:syntax && npm test && npm run build && npm run check:syntax && npm run test:e2e"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "@fontsource-variable/familjen-grotesk": "^5.3.0",
+    "@fontsource-variable/public-sans": "^5.3.0",
+    "@fontsource/dm-mono": "^5.3.0",
+    "esbuild": "^0.25.0",
+    "eslint": "^9.0.0",
+    "globals": "^15.0.0",
+    "playwright": "1.63.0"
+  },
+  "license": "MIT"
+}

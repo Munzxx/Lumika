@@ -1,0 +1,122 @@
+# Architecture
+
+Lumika is a client-side app: vanilla JavaScript (ES modules) bundled by esbuild into a single HTML file. No framework, no server. Code and comments are English, user-facing text is Dutch.
+
+## Layers
+
+```
+src/js
+  constants.js        shared constants (limits, VAT rates, storage keys, version)
+  core/               pure helpers without app knowledge: money, dates, escape, ids, clock, format
+  domain/             bookkeeping rules, pure functions of the data: vat, ledger, recurring, numbering, csv, export
+  store/              data shape, validation, migration, persistence, backup
+  modules/            sector modules (uren, webshop, verhuur, transport) and their registry
+  ui/                 state, rendering, views, forms, events, actions
+  demo/               example data for "Bekijk met voorbeeldgegevens"
+  main.js             imports the modules, then boots the UI
+```
+
+Dependencies point downwards only: `ui` may use everything, `modules` use `core`, `domain` and `ui/components`, `domain` and `store` use `core`. `core` imports nothing from the app (except `constants.js`). `modules/registry.js` is a leaf so the store and every module can use it without import cycles. `modules/index.js` registers the modules and must be imported before the store is used (`main.js` and the unit-test helpers do this).
+
+## Money and quantities
+
+- All money is an **integer number of cents**. Never store or add euros as floats.
+- Sales store the **net** amount, expenses the **gross** amount.
+- Btw is rounded **per document**, half away from zero (`core/money.js`, `domain/vat.js`). Totals are sums of rounded documents, so the figures on screen always add up.
+- Under the KOR every rate is treated as 0.
+- Hours and kilometres are integers in **hundredths** (`hours100`, `km100`). Dates are ISO strings (`2026-11-08`).
+- User input is parsed by `parseMoney`: comma is the decimal separator, a dot followed by exactly three digits is a thousands separator, a dot followed by one or two digits is a decimal point.
+
+## Data and storage
+
+`store/schema.js` defines schema version 6 and is the only place that knows its shape:
+
+```
+{ schemaVersion, setup, demo,
+  company: { name, kvk, btw, kor, payDays, autoNumber, reservePct, lastBackup, modules: { <id>: bool } },
+  contacts[], entries[]      // 'inc' sales, 'exp' expenses, 'prv' private deposits/withdrawals (never in revenue, costs, profit or vat)
+  recurring[],
+  receipts[],                  // facts about a receipt (date, amount, party, entryId); the photo itself is in IndexedDB under the receipt id
+  deleted[],                   // { id, at } of records that were deleted, kept for a year so two devices can later be merged
+  bankLines[], importRules[],  // bank lines (date, amount, name, text, status open|linked|other|private, note, entryIds; never an IBAN) and recognition rules
+  moduleData: { <moduleId>: <slice owned by the module> } }
+```
+
+- `parseData(raw)` migrates (v1 to v3 to v4 to v5 to v6), validates every field with the strict readers in `store/readers.js` and returns clean data, or throws a `DataError` with a path and reason. Everything from localStorage or a backup file goes through it.
+- The **schema version is separate from the app version**. Change it only when a stored field changes type or meaning, and add a migration in `schema.js` plus a unit test with a fixture of the old format.
+- Storage keys: `lumika.data` (current), `lumika.v1` (read once for migration, never deleted), `lumika.corrupt` and `lumika.corrupt.<timestamp>` (unreadable text kept as a safety copy, never overwritten).
+- Backup file: `{ app: 'lumika', format: 1, schemaVersion, appVersion, exportedAt, data }`. Version 1 backups (`v: 1`) are migrated on restore.
+- Schema 6: contacts, entries, recurring bookings, bank lines, import rules and receipts may carry `updatedAt`, and `deleted` lists removed ids. They are not set by the code that changes data: `store/changes.js` compares the data with the snapshot of the last save and stamps what changed (a record without `updatedAt` counts as oldest). Module lists are tracked through `mod.collections`; a module validator that drops unknown fields also drops `updatedAt` (to be fixed with the merge in 6.1).
+- Where the data lives is the store's **mode**: `vault` (the encrypted file; `store.save()` hands the data to the background saver and nothing is written to the browser), `browser` (localStorage, unencrypted, only for people who chose *Voorlopig zo doorgaan*) and `memory` (the example data; nothing is saved). `store.configure({ storage, sink })` sets it once at start-up.
+- Timestamps use their own reader (`readTimestamp`). Do not validate them with the amount limit.
+
+## Import
+
+`domain/import/` turns exports into a check list; nothing there touches the UI or the stored data until `applyPlan`. Flow: `ingest.js` detects the kind of file from its header rows and parses it (`shopify-orders`, `mollie`, `shopify-payouts`, `paypal`, `google-ads`, `bank`; all on `csv-parse.js`, `amounts.js` and `dates.js`) into in-memory *sources*; `plan.js` builds the check list (`buildPlan`) from the sources and the stored data; the person's choices are `decisions` keyed by item id; `validatePlan` says what is still missing; `apply.js` books the selected items. `classify.js` recognises bank lines. UI side: `ui/importer.js` (controller, state in `state.importer`, memory only) and `ui/views/import.js`.
+
+Rules that must keep holding (all covered by `tests/unit/import.test.js`):
+
+- **Revenue only from Shopify orders.** Payouts, Mollie, PayPal, Google and bank lines can be matched to orders, or add costs and private movements; a bank line can never become an `inc` entry.
+- **Source keys.** Every created entry has `src` (`shopify:order:#1002`, `mollie:fees:<ref>:<invoice>`, `shopify:payout:<date>:<total>:fees|adj`, `paypal:fee:<transaction reference>`, `gads:cost:YYYY-MM`, `gads:pay:<id>`, `bank:<accountHash>:<date>|<cents>|<hash>:<n>` plus `:prv` / `:exp`). `buildPlan` and `applyPlan` skip keys that already exist, so importing twice never books twice.
+- **Privacy.** IBANs are masked while parsing; customer names and addresses are never read; bank files from a private account are only used to match and are never stored. Test fixtures are invented.
+- Money is parsed strictly: an ambiguous amount such as `1.500` is refused, not guessed.
+
+## Bank page and linking
+
+Every imported bank line is kept in `bankLines` and shown on the Bank page. `domain/bank-lines.js` holds the rules; it works on `data` directly and returns `{ok}` or `{error}`. A line has a status: `open` (not linked), `linked` (money out: exactly one expense; money in: one or more sales), `other` (explained with a reason, no booking) or `private` (exactly one private booking made for it). `entryIds` holds the linked booking ids, and `checkBankLinks` in the schema enforces this (a booking belongs to at most one line; linked money out points at one `exp`, money in only at `inc`).
+
+- **The bank never creates revenue.** Money in can only be linked to sales that already exist; linking marks an open sale as paid. The difference between bank and sales stays visible (`salesDifference`).
+- `suggestExpensesFor` suggests a free expense with exactly the same amount and a date at most 7 days away; the person confirms by clicking. `bookExpenseFor` makes a new expense with the bank amount and date (source key `<line key>:exp`).
+- `unlinkLine` makes a line open again; a private booking made for it is removed, a linked expense or sale stays. `releaseBankLines` is called when a booking is deleted.
+- UI: `ui/transactions.js` (filters in `state.tx`, the window state in `state.tx.modal`, forms `txexp`, `txother`, `txprivate`) and `ui/views/bank-page.js`. Typing in a filter redraws the page and puts the cursor back; text fields in the window keep a draft so a redraw loses nothing.
+- Import: a bank line that is not decided is kept as `open`; the action `drop` ("niet bewaren") is the only way a line is not kept.
+
+## Receipts and photos
+
+`domain/receipts.js` holds the rules: `suggestReceipts` (open receipt with an equal amount and a date at most 7 days from the payment), `rankReceipts`, `suggestExpenses`, `linkReceipt`/`unlinkReceipt`/`releaseReceipts`. A receipt links to an expense (`entryId`); linking sets the expense's `receipt` flag. The photo is shrunk by `core/image.js` (canvas, JPEG, 1600 px) and stored by `store/photos.js` in IndexedDB (key = receipt id; in memory when IndexedDB is unavailable). The photo is always written before its receipt, so a receipt never exists without one. Views are HTML strings, so `ui/photo-dom.js` fills `<img data-photo>` elements after each render. Backups carry photos as JPEG data URLs in a top-level `photos` object (validated per photo; photos without a receipt are dropped). In the import, `plan.js` offers open receipts for each debit and preselects a receipt only when exactly one fits and no other line took it. Phone navigation (`ui/views/phone-nav.js`: tab bar, "+" sheet, "Meer" sheet) is plain HTML; CSS shows it below 760 px and hides the top-bar menu.
+
+## Bank link (bunq)
+
+`bank/bunq.js` is the whole bunq protocol and runs in the browser: it makes an RSA key pair (WebCrypto), registers it (`installation`), registers the device (`device-server`, all IP addresses allowed because the Worker has no fixed address), opens a session per fetch (`session-server`, body signed with RSA SHA-256) and reads accounts and payments (200 per page, `older_id` paging, newest first, stops at the start date). `worker/src/index.js` is a Cloudflare Worker that only forwards five allowed calls to bunq (fixed host, allowed query keys, a few headers, size limit, no storage). It exists because bunq does not answer calls from a web page and expects server-side requests. A payment becomes a bank line with key `bunq:<id>`; amounts are parsed strictly, non-euro payments are reported and skipped, IBANs are masked, and bunq's UTC timestamps are converted to the day in the Netherlands. Lines enter the import through `ingestBankLines`, so planning, rules, receipts and duplicate skipping are the same as for a bank file. `plan.js` also warns when a line of the other origin (file versus bank link) has the same day and amount. The secrets (API key, private key, installation token) are kept by `store/bank-link.js` under their own localStorage key, never in the data or a back-up. Response signatures from bunq are not verified (TLS only).
+
+## Modules
+
+A module is a descriptor registered with `registerModule` (see the comment at the top of `modules/registry.js` for every field). A module can add: a slice of `moduleData` with its own validator, expense categories, extra fields on the sale and expense forms (stored in `entry.x`), extra costs derived from a sale, an overview widget, a page with its own route, form handlers, CSV rows, and cleanup when one of its items is deleted. The core never mentions a specific module.
+
+Form handlers return `{ error }`, `{ message }` or `{ confirm: { message, apply } }`. The confirm form is used when an action would create many bookings at once; nothing is changed until `apply` runs.
+
+## Recurring bookings
+
+`domain/recurring.js`. Booking number `k` of an item is on `start + step * k` months, so month ends never drift (31 Jan, 28 Feb, 31 Mar). `k` is the next number to create and `last` the date of the last booking, which makes running the generator any number of times safe. Items with more than 12 waiting bookings are held back until the person confirms; more than 240 is refused. Rentals generate a recurring item with id `rent-<rentalId>`.
+
+## UI
+
+The top bar (`ui/views/topbar.js`) holds the main menu with drop-down groups (`<details class="dd">`, closed by a click outside or Escape), the company name, the bell (the same list as the dashboard's attention widget, `ui/views/attention.js`) and Settings. The dashboard (`ui/views/dashboard.js`) renders the widgets of `ui/views/widgets.js`; which ones are switched off is a per-browser preference in `store/dashboard-prefs.js` (not part of the data or a backup).
+
+`ui/context.js` builds one context object per render (`data`, `state`, `year`, `years`, `today`, `kor`, `calc`). Views return HTML strings; **every user-supplied value goes through `esc()`**. Events are delegated from one place (`ui/events.js`): `data-act` for buttons, `data-form` for forms, `data-yr` for the year selector. Routes are hash routes and stay Dutch (`#overzicht` is the dashboard, `#verkoop` the sales page, `#uitgaven`, `#bonnen`, `#terugkerend`, `#prive`, `#contacten`, `#bank`, `#import`, `#uren`, `#verhuur`, `#transport`, `#instellingen`). "Today" always comes from `core/clock.js`, so tests can fix the date.
+
+## Vault
+
+All data lives in one encrypted file, so Lumika runs as a web app on a PC and a phone without a server of its own. Code in `src/js/vault/`, screens in `src/js/ui/`.
+
+- `vault.js`: the file format (`lumika-vault`, version 1). A random data key encrypts the data (AES-256-GCM). The data key is stored twice, wrapped by a key derived from the password (PBKDF2-SHA256, 600,000 rounds; the file names the method so Argon2id can be added) and by a recovery key shown once. Unencrypted fields (vault id, key settings, revision) are bound to the ciphertext as additional authenticated data. Passwords are normalised to Unicode NFKC. Weaknesses stated honestly: a replaced older copy of the file is only noticed through the revision number; PBKDF2 resists graphics cards less well than Argon2id.
+- `storage/`: where the file lives, one contract (`read()` returns text and a version; `write(text, expectedVersion)` throws `ConflictError` when the stored version differs). `google-drive.js` uses the hidden app-data folder (scope `drive.appdata`) and the md5 checksum as version; Drive has no conditional write, so a very small window remains. `file-handle.js` uses a file chosen on the PC (Chrome and Edge). `memory.js` is for tests.
+- `vault-store.js`: ties storage and encryption together, remembers the version this device last saw, and refuses to overwrite anything else. `reload()` reads a newer copy with the key already in memory.
+- `saver.js`: the background saver the store hands its data to. It waits 1.5 s so a burst of changes is one save, never drops unsaved data, and has the phases idle, dirty, saving, offline, auth, conflict and error. On a conflict or an expired login it tries nothing until the person acts. Its default timers are wrapped in functions: a browser's `setTimeout` throws when called as a method of another object (Node does not, so unit tests cannot see this).
+- `google-auth.js`: Google Identity Services, token model. The script is loaded at start so the pop-up can open straight from the click; the access token (about one hour) lives in memory only. `session.js` holds the running vault, locks it (also after inactivity) and warns before leaving with unsaved changes. `config.js` keeps small settings in localStorage (`lumika.mode`, `lumika.vault` with where and the highest revision seen, `lumika.idleLock`) and the PC file handle in IndexedDB.
+- `ui/gate.js` is the start screen and runs before the app (`ui/boot.js`): welcome, unlock, create, the recovery-code screen, and migration of old browser data (back-up first, read back and check, wipe only after the recovery code is confirmed). `ui/sync.js` draws the saving chip and the banners; `ui/vault-actions.js` and `ui/views/vault-settings.js` hold the buttons and the settings card.
+- Photos of receipts stay in IndexedDB per browser until 6.1; on another device the card says the photo is elsewhere.
+- `src/lab/` builds `dist/vault-lab/index.html`, a separate test page (invented test lines only) for trying real Google sign-in on a PC and an iPhone. `tests/e2e/vault-lab.mjs` runs it against a fake Google.
+
+Not done yet (6.1): photos as separate encrypted files, and real merging of the changes of two devices using the `updatedAt` and `deleted` data instead of only refusing the second one.
+
+## Build
+
+`scripts/build.mjs` bundles `src/js/main.js` (IIFE), concatenates the CSS, fills `src/index.html` and writes `dist/index.html` (a full document), `dist/lumika.artifact.html` (the same page as a fragment, for the Claude artifact) and `dist/vault-lab/index.html`. The three font families (Familjen Grotesk, Public Sans, DM Mono; SIL Open Font License; latin subset from the `@fontsource` packages) are embedded as base64, so no request goes to Google Fonts. `index.html` also gets a Content-Security-Policy meta tag: the inline script is allowed by its sha256 hash (computed from the final text), connections only to `www.googleapis.com`, `accounts.google.com/gsi/` and `*.workers.dev` (the bunq Worker; a Worker on an own domain needs the policy changed), no frames except Google's, no forms, no objects. Inline styles stay allowed because the markup uses style attributes. The version from `package.json` is injected as `__APP_VERSION__`. The demo data is part of the bundle because the demo is a product feature.
+
+## Testing and release
+
+- `npm test`: unit tests (`node:test`) for core, domain, store and modules.
+- `npm run test:e2e`: Playwright against `dist/index.html`, served over a local http server (Chromium's localStorage on `file://` sometimes comes back empty after a reload). `smoke.mjs` runs in browser mode with the date fixed at 2026-11-08; `vault-app.mjs` tests the start screen and the vault against a fake Google (the PC file through a mocked picker on the browser's private file system; the remembered handle itself cannot be reloaded in headless Chromium, which crashes); `vault-lab.mjs` tests the test page. `smoke.mjs` also compares the demo data with `tests/e2e/fixtures/baseline-v1.0.json` (sales-only figures exactly, expense figures within a few cents because of the new rounding) and covers the main flows.
+- `npm run verify` runs everything, including `node --check` on every source file and on the built script. CI (`.github/workflows/lumika-ci.yml`) runs the same.
+- Release: bump `version` in `package.json`, update `CHANGELOG.md`, run `npm run verify`, make one commit, tag `vX.Y`. A bugfix or improvement is a minor bump (1.0 to 1.1), a new feature a major bump (1 to 2.0).

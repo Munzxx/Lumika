@@ -1,0 +1,64 @@
+{
+  "overzicht": {
+    "rows": 6,
+    "stats": "OMZET € 80.741,00 53 boekingen, zonder btw KOSTEN € 14.029,76 zakelijk deel, zonder aftrekbare btw WINST € 66.711,24 omzet min kosten OPENSTAAND € 18.938,02 11 open, 6 te laat",
+    "foot": [
+      "Totaal € 51.941,00 € 10.907,61 € 0,00 € 0,00 € 28.800,00 € 2.590,98 € 8.316,63"
+    ],
+    "attention": "6 facturen zijn te laat betaald, samen € 10.440,64 Bekijk open facturen 15 uitgaven hebben geen bon of factuur in 2026 Naar uitgaven",
+    "widgets": "Webshop: omzet per regio Nederland € 1.701,00 Andere EU-landen € 428,00 Buiten de EU € 0,00 Verhuur Naar verhuur Objecten 2 Gefactureerd € 53.423,50 Ontvangen € 42.546,50 Openstaand € 10.877,00 Bedragen inclusief btw. Transport per voertuig Naar transport VOERTUIG KM OMZET KOSTEN KOSTEN PER KM Bestelbus 4.191 € 15.212,00 € 7.294,28 € 1,74 Bakwagen 2.437 € 14.250,00 € 4.394,21 € 1,80"
+  },
+  "verkoop": {
+    "rows": 53,
+    "stats": "",
+    "foot": [
+      "Totaal € 80.741,00 € 10.907,61 € 91.648,61 "
+    ],
+    "attention": "",
+    "widgets": ""
+  },
+  "uitgaven": {
+    "rows": 47,
+    "stats": "",
+    "foot": [
+      "Totaal € 16.577,00 € 2.590,98 € 13.986,02 "
+    ],
+    "attention": "",
+    "widgets": ""
+  },
+  "terugkerend": {
+    "rows": 4,
+    "stats": "",
+    "foot": [],
+    "attention": "",
+    "widgets": ""
+  },
+  "contacten": {
+    "rows": 9,
+    "stats": "",
+    "foot": [],
+    "attention": "",
+    "widgets": ""
+  },
+  "uren": {
+    "rows": 33,
+    "stats": "",
+    "foot": [],
+    "attention": "",
+    "widgets": ""
+  },
+  "verhuur": {
+    "rows": 2,
+    "stats": "",
+    "foot": [],
+    "attention": "",
+    "widgets": ""
+  },
+  "transport": {
+    "rows": 35,
+    "stats": "",
+    "foot": [],
+    "attention": "",
+    "widgets": ""
+  }
+}

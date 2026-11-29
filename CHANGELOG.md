@@ -1,0 +1,175 @@
+# Wijzigingen
+
+## 6.0.0 (2026-11-29)
+
+Nieuw: **veilige opslag in de app**. Lumika bewaart je gegevens niet meer onversleuteld in de browser, maar in één versleuteld bestand op een plek die jij kiest. Zo gebruik je dezelfde boekhouding op je pc en je telefoon, en kan een ander met zijn eigen bestand en wachtwoord dezelfde app gebruiken. Er zijn geen accounts en er is geen server van Lumika; alles blijft gratis.
+
+### Nieuw
+
+- **Startscherm.** Bij het openen kies je: **Google Drive** (werkt op pc en telefoon; het bestand staat in een verborgen map van je eigen Drive), **een bestand op de computer** (Chrome en Edge; bijvoorbeeld in een map die al met een cloud meebeweegt) of **voorbeeldgegevens** (een fictief bedrijf, er wordt niets bewaard).
+- **Wachtwoord en herstelcode.** De kluis opent met een wachtwoord van minstens 12 tekens. Bij het maken krijg je één keer een herstelcode van 52 tekens; zonder wachtwoord én herstelcode zijn de gegevens voorgoed weg. In Instellingen wijzig je het wachtwoord en maak je een nieuwe herstelcode.
+- **Vanzelf opslaan.** Wijzigingen gaan na anderhalve seconde naar de kluis. Een chip in de bovenbalk toont *Opgeslagen*, *Opslaan…*, *Offline*, *Inloggen nodig*, *Gewijzigd elders* of *Niet opgeslagen*. Gaat opslaan mis, dan blijven je wijzigingen in de pagina staan en zie je een melding met wat je kunt doen. Sluiten met niet-opgeslagen wijzigingen geeft een waarschuwing.
+- **Twee apparaten.** Een apparaat dat niet eerst de nieuwste versie laadde, kan niets overschrijven: je krijgt een melding, kunt je wijzigingen als back-up bewaren en de andere versie laden. Echt samenvoegen komt in 6.1.
+- **Vergrendelen**, met de knop in de bovenbalk en automatisch na 5, 15 (standaard), 30 of 60 minuten of nooit. Vergrendelen wist de sleutels uit het geheugen.
+- **Bestaande gegevens overzetten.** Staan er nog onversleutelde gegevens in de browser, dan biedt het startscherm aan ze over te zetten. Je krijgt eerst een back-upbestand, de kluis wordt teruggelezen en gecontroleerd, en de kopie in de browser wordt pas gewist nadat je de herstelcode hebt opgeschreven. *Voorlopig zo doorgaan* laat alles zoals het was.
+- **Lettertypen in het bestand zelf.** Er gaat geen aanvraag meer naar Google Fonts; de pagina werkt ook offline.
+- **Beveiligingsbeleid (Content-Security-Policy)** in de losse pagina: de browser laat alleen verbindingen toe met Google (inloggen en je eigen Drive) en met je eigen bunq-Worker op `workers.dev`, en voert alleen het eigen script uit. Heb je je bunq-Worker op een eigen domein, pas dan het beleid aan in `scripts/build.mjs`.
+- Een foto bij een bon staat nog in de browser waarin hij is gemaakt. Op een ander apparaat staat bij zo'n bon *Foto staat op een ander apparaat*. Foto's in de kluis komen in 6.1.
+
+### Technisch
+
+- **Schema 6**: elke boeking, bankregel, contact, terugkerende boeking, importregel en bon kan `updatedAt` hebben, en `deleted` bewaart wat verwijderd is (tot een jaar). Een centrale bijhouder (`store/changes.js`) zet de tijdstempels bij elke `store.save()`, zodat de rest van de app ongewijzigd bleef. Migratie van 5 voegt alleen `deleted: []` toe. De tijdstempels zijn de voorbereiding op samenvoegen in 6.1.
+- **Kluisformaat** `lumika-vault` v1 (`src/js/vault/`): AES-256-GCM met een willekeurige gegevenssleutel; die sleutel is twee keer ingepakt, met een sleutel uit het wachtwoord (PBKDF2-SHA256, 600.000 rondes) en met de herstelcode. De kop (formaat, kluis-id, sleutelafleiding, revisie) is als aanvullende authenticatiegegevens aan de versleutelde inhoud gebonden. Een revisienummer laat een teruggezet oud bestand opvallen.
+- **Opslagplaatsen** (`vault/storage/`): Google Drive (appDataFolder, scope `drive.appdata`, checksum als versie), bestand op de pc (File System Access API) en geheugen voor tests. Inloggen bij Google gaat via Google Identity Services zonder eigen server; de toegangssleutel leeft alleen in het geheugen.
+- **Store-modi**: `browser` (zoals voor 6.0, alleen voor wie kiest voor *Voorlopig zo doorgaan*), `vault` en `memory` (voorbeeldgegevens). Op de achtergrond bewaart `vault/saver.js`; die laat niets los voordat het is opgeslagen.
+- **Bug gevonden en opgelost tijdens het testen in de browser:** de standaardtimers van de opslaander werden als methode van een ander object aangeroepen, wat een browser weigert (`Illegal invocation`). In Node, waar de unit-tests draaien, valt dat niet op. De nieuwe browsertest ving het.
+- **Tests:** 369 unit-tests (waaronder nieuwe voor kluis, opslagplaatsen, wijzigingsbijhouder en opslaander), `tests/e2e/vault-app.mjs` met 89 controles (startscherm, kluis maken en openen, herstelcode, vergrendelen, twee apparaten en conflict, verlopen login, wachtwoord en herstelcode wijzigen, overzetten van oude gegevens, bestand op de pc, beveiligingsbeleid en lettertypen) en de bestaande 242 controles. De smoke-test draait nu via een lokale http-server, omdat de localStorage van Chromium op `file://` na het herladen soms leeg terugkwam.
+- Niet getest met een echt bunq en niet met een tweede echte Google-gebruiker.
+
+## 5.1.0 (2026-11-26)
+
+Nieuw: **PayPal-transacties importeren** en een **knop Orders importeren op Verkopen**, met uitleg voor dropshipping.
+
+### Nieuw
+
+- **PayPal-transactiebestand** (Activiteit, Alle transacties, download-icoon, CSV; Nederlandse en Engelse kolomnamen). Lumika leest alleen drie soorten regels: een betaling van een klant, een terugbetaling aan een klant en een opname naar een bankrekening. Al het andere in het bestand (aankopen, abonnementen, stortingen vanuit een bank, terugbetalingen aan jou) wordt geteld, genegeerd en niet bewaard. Namen, e-mailadressen, adressen en telefoonnummers worden niet gelezen.
+- **Koppelen aan je bestelling** op de transactiereferentie (Shopify, Payment Reference) of, als die ontbreekt, op precies hetzelfde bedrag binnen 2 dagen. Dat tweede geval staat in de controles als iets om na te kijken. Past een betaling bij meerdere bestellingen, dan wordt er niets gekoppeld.
+- **PayPal-kosten** komen als kosten in de controlelijst (leverancier PayPal, soort Bankkosten, zonder btw), één per betaling. Omzet komt nog steeds alleen uit de Shopify-bestellingen.
+- **Opnames** worden op je zakelijke bankrekening teruggezocht (zelfde bedrag, binnen 7 dagen, tekst met PayPal) en dan als afgestemd gemarkeerd. Een opname die er niet staat is geen fout: ze kan naar je privérekening zijn gegaan.
+- **Terugbetaling aan een klant** wordt gemeld; je voegt zelf een creditnota toe, zoals bij Mollie en Shopify.
+- **Orders importeren (Shopify CSV)**: een knop op Verkopen die het importscherm opent.
+- **Dropshipping-uitleg** bovenaan het importscherm: bestellingen zijn je omzet, uitbetalingen (Shopify, Mollie, PayPal) leveren kosten en controle. Of het hele orderbedrag omzet is of alleen je marge, moet je met je boekhouder bespreken.
+
+### Technisch
+
+- Nieuw: `domain/import/paypal.js`; `ingest.js` herkent het bestand, `plan.js` heeft een PayPal-deel (`check:paypal`, sleutel `paypal:fee:<referentie>`), `tests/unit/paypal.test.js` en een nagemaakt bestand `tests/fixtures/import/paypal-transactions.csv` (alles verzonnen).
+- Schema blijft 5.
+- Niet in 5.1: zakelijke PayPal-uitgaven (Shopify, Google Ads, domeinen) bij de bunq-regel tonen waarop ze staan. Dat is een eventuele vervolgstap.
+
+## 5.0.0 (2026-11-25)
+
+Nieuw: **bovenbalk, dashboard met widgets en een Bank-pagina waar je transacties koppelt**. De indeling volgt het voorbeeld van boekhoudprogramma's als Gekko, in de eigen vormgeving van Lumika.
+
+### Nieuw
+
+- **Bovenbalk** op een computer: Dashboard, Facturen (nu met Verkopen), Kosten (Uitgaven, Bonnen, Terugkerend), de modules die je aan hebt staan (Uren, Verhuur, Transport), Bank (Transacties, Importeren, Privé) en Contacten. Rechts staan de bedrijfsnaam, een bel met meldingen en Instellingen. Op een telefoon blijft de tabbalk onderaan (Dashboard, Verkopen, Kosten, Bank, Meer).
+- **Dashboard** met widgets: kerncijfers, aandachtspunten, KOR-grens of btw per kwartaal, omzet en onkosten per kwartaal, kosten van vorige maand, verkopen, nog niet betaald, te koppelen (bank en bonnen), vorige betalingen, uren, ritten, grafieken en de overzichten van je modules. Een melding als je bedrijfsprofiel niet compleet is. Met de knop *Widgets* kies je wat je ziet; *Standaard instellen* zet alles terug. De keuze geldt voor deze browser. Alles wat het oude Overzicht liet zien staat er nog, met dezelfde cijfers.
+- **Bank-pagina**: alle geïmporteerde transacties (bankbestand of bunq) blijven bewaard in één lijst. Zoeken, periode, bedrag en status (Alle, Niet gekoppeld, Gekoppeld, Overig, Privé).
+- **Transactie koppelen**: kies Zakelijk of Privé.
+  - Geld dat uitgaat koppel je aan een bestaande uitgave. Staat er een uitgave met precies hetzelfde bedrag binnen 7 dagen, dan wordt die bovenaan voorgesteld; jij bevestigt. Of boek een nieuwe uitgave (het bedrag van de bank wordt het bedrag, een bon of foto kan erbij).
+  - Geld dat binnenkomt koppel je aan één of meer verkopen, met het verschil tussen bank en verkopen in beeld. De bank maakt nooit zelf omzet; een gekoppelde verkoop staat daarna als betaald.
+  - *Overig* markeert een regel zonder boeking, met een korte reden. *Privé* boekt een privé-storting of -opname.
+  - Een koppeling kun je weer verwijderen. Verwijder je een uitgave, dan komt zijn bankregel vrij.
+- **Import**: regels die je niet meteen kiest blijven nu bewaard als *Niet gekoppeld* (voorheen werden ze overgeslagen en kwamen ze terug). *Niet bewaren* bestaat nog voor regels die je echt niet wilt.
+- **Verkopen** heet nu zo in het menu en op de pagina.
+
+### Technisch
+
+- **Schema 5**: bankregels krijgen `name` (tegenpartij), de statussen `open`, `linked`, `other` en `private` en `entryIds` (de boekingen waaraan ze gekoppeld zijn). Migratie van 4: *matched* en *neutral* worden `other`; *booked* en *prive* blijven alleen zo als hun boeking (via de bronsleutel) nog bestaat, anders `open`. Validatie controleert de koppelingen (één uitgave per betaling, een boeking hoort bij hoogstens één regel).
+- Nieuw: `domain/bank-lines.js` (regels voor koppelen, filteren, verschil), `ui/transactions.js`, `ui/views/bank-page.js`, `ui/views/topbar.js`, `ui/views/dashboard.js`, `ui/views/widgets.js`, `ui/views/attention.js`, `store/dashboard-prefs.js`.
+- Het oude overzicht (`views/overview.js`) is vervangen door het dashboard. De demo-cijfers van het oude overzicht worden nog steeds in de browsertest vergeleken met de basislijn.
+- Niet in 5.0: facturen en offertes (6.0), uren en ritten uitgebreid (7.0), rapportage, documenten en downloads (8.0). ING en Rabobank via Enable Banking is uitgesteld.
+
+## 4.0.0 (2026-11-17)
+
+Nieuw: **Bankkoppeling met bunq**. Je haalt je transacties rechtstreeks uit bunq, zonder bestand, en ze komen in dezelfde controlelijst als een bankbestand. Je gegevens blijven in je browser.
+
+### Nieuw
+
+- **Koppelen** op de pagina Import: je vult het adres van je eigen Worker en je bunq API-sleutel in. Lumika registreert zich bij bunq, toont je rekeningen (alleen de laatste vier cijfers van het IBAN) en onthoudt de koppeling in deze browser.
+- **Transacties ophalen** vanaf een datum die je kiest (standaard een week voor de laatste keer, of 1 januari). Alleen euro's; andere valuta worden gemeld en overgeslagen. Elke transactie heeft het bunq-nummer als sleutel, dus opnieuw ophalen boekt niets dubbel.
+- **Bonnen koppelen** werkt hetzelfde als bij een bankbestand: alleen bij een exact bedrag binnen 7 dagen, en jij bevestigt.
+- **Dubbele betaling uit twee bronnen:** staat dezelfde dag en hetzelfde bedrag al bewaard uit de andere bron (bankbestand of bankkoppeling), dan staat de regel op Overslaan met een waarschuwing.
+- **Foutmeldingen** noemen de stap (verbinding, registreren, inloggen, rekeningen, transacties) en wat bunq antwoordde. De sleutel staat er nooit in.
+- **Ter controle** toont Lumika na het ophalen het ruwe tijdstip van de eerste transactie in het antwoord van bunq, zodat je de tijdzone kunt vergelijken met je bunq-app.
+
+### De Worker
+
+- Nieuwe map `worker/`: een klein Cloudflare Worker-programma dat alleen een paar bunq-aanroepen doorgeeft (installation, device-server, session-server, rekeningen en transacties lezen). Het bewaart niets, logt niets en kan geen betalingen doen. Opzetten: zie `worker/README.md`.
+- De handtekeningen van de aanvragen worden in Lumika zelf gemaakt (sleutel in je browser).
+
+### Technisch
+
+- `bank/bunq.js` (protocol, ondertekenen, lezen), `store/bank-link.js` (sleutels apart van je data; nooit in een back-up of export), `ui/bank.js` en `ui/views/bank-link.js`.
+- Geen schemawijziging: schema blijft 4.
+- Tests met een nagebouwde bunq die de handtekeningen controleert, en een browsertest van het hele pad.
+- Niet getest tegen het echte bunq: mijn omgeving komt niet bij bunq. Zie de README van de Worker voor wat jij moet controleren.
+- Niet in 4.0: ING en Rabobank (gepland voor 5.0, via een erkende tussenpartij), automatisch ophalen op de achtergrond, automatisch uitlezen van bonnen.
+
+## 3.0.0 (2026-11-16)
+
+Nieuw: **Bonnen**. Je maakt een foto van een bon of factuur en koppelt die aan een uitgave of een afschrijving. Daarnaast een mobiele opzet met tabbalk en plusknop.
+
+### Nieuw
+
+- **Bonnen-pagina:** foto maken, uit je galerij kiezen of een afbeelding uploaden. Foto's worden verkleind (langste zijde 1600 pixels, ongeveer 300 kB) en bewaard in je browser, apart van je boekhouddata. Er wordt geen bestandsnaam bewaard.
+- **Bon eerst:** je kunt een foto maken en pas later de gegevens invullen, de bon als uitgave boeken, of koppelen aan een bestaande uitgave.
+- **Koppelen:** Lumika stelt een uitgave voor met exact hetzelfde bedrag en een datum binnen 7 dagen van de bon. Jij bevestigt elke koppeling. Zonder bedrag op de bon wordt niets voorgesteld.
+- **Bonnen in de import:** bij een bankafschrijving die je als uitgave boekt, kies je de bon erbij. Een bon wordt voorgekozen als precies één bon past; passen er meer, dan kies je zelf. Het bedrag van de bank wordt geboekt; wijkt de bon af, dan staat er een waarschuwing.
+- **Foto direct bij een uitgave** ("+ foto" in de uitgavenlijst) en een teller met de gekoppelde foto's.
+- **Verwijderen:** bij een uitgave met foto's kies je of de foto's blijven (de bon staat dan weer open) of ook verwijderd worden.
+- **Back-up met foto's:** een vinkje bij Instellingen. Zonder vinkje blijft het bestand klein.
+- **Filter Zonder bon** bij Uitgaven en een melding op het Overzicht als bonnen nog niet gekoppeld zijn.
+- **Telefoon:** een tabbalk onderaan (Overzicht, Verkoop, Uitgaven, Bank), een plusknop met menu (foto maken, uit galerij, bestand, handmatig) en een Meer-menu. Op de computer blijft de zijbalk.
+
+### Technisch
+
+- Opslagindeling **schema 4** (`receipts`). Schema 3, 2 en 1 worden automatisch omgezet.
+- Foto's staan in IndexedDB (`store/photos.js`); zonder IndexedDB (bijvoorbeeld een privévenster) blijven ze alleen in het geheugen en toont de pagina een waarschuwing.
+- Back-upbestanden mogen nu veel groter zijn (limiet 150 miljoen tekens) en bevatten optioneel `photos` (JPEG als data-URL per bon).
+- Niet in 3.0: PDF's als bon, automatisch uitlezen van bonnen, bankkoppeling via API (gepland voor 4.0).
+
+## 2.0.0 (2026-11-15)
+
+Nieuw: **Import**. Je leest exports van Shopify, Mollie, Google Ads en je bank in, Lumika maakt een controlelijst en boekt pas wat jij bevestigt.
+
+### Nieuw
+
+- **Import-pagina** (onder Beheer). Bestanden worden herkend aan hun kolommen: Shopify-bestellingen, Mollie-afrekening, Shopify-uitbetalingen, Google Ads-transactierapport en bankbestanden (bunq, ING en vergelijkbare CSV's; onbekende bankbestanden koppel je zelf kolom voor kolom). De bestanden blijven in je browser en worden niet bewaard.
+- **Omzet komt alleen uit Shopify-bestellingen** (besteldatum, klant "Webshopklant", omschrijving "Shopify #1002", geen persoonsgegevens). Mollie, Shopify Payments, Google en de bank worden daaraan gekoppeld of leveren kosten en privé-boekingen op; een bankregel wordt nooit omzet, dus niets telt dubbel.
+- **Kosten uit de import:** Mollie-kosten, Shopify Payments-kosten, Shopify Collective-inkoop en Google Ads per volledig afgelopen maand. Een betaling aan Google is geen kost.
+- **Terugbetalingen** worden gemeld in de controlelijst en niet automatisch geboekt.
+- **Elke bankregel krijgt een zichtbare status** (afgestemd, geboekt als uitgave, privé of neutraal met reden). Overgeslagen regels worden niet bewaard. Er wordt alleen datum, bedrag en een korte omschrijving bewaard, nooit een rekeningnummer (IBAN's worden direct onleesbaar gemaakt).
+- **Per bankbestand kies je: zakelijke rekening of privérekening.** Regels van een privérekening bevestigen alleen wie iets betaalde en worden niet bewaard.
+- **Herkenningsregels** voor terugkerende bankregels (bevat tekst, dan uitgave, neutraal of privé).
+- **Opnieuw importeren is veilig:** elke boeking onthoudt uit welke regel ze komt, dus dezelfde bestanden nog eens inlezen boekt niets dubbel.
+- **Privé-pagina:** privé-stortingen en -opnamen, ook "in natura" (een zakelijke kost die je met privégeld betaalde). Ze tellen niet mee voor omzet, kosten, winst of btw en staan wel in de CSV-export.
+- **Buitenlandse leverancier** als vinkje bij uitgaven, met een waarschuwing op Uitgaven en het Overzicht dat de btw verlegd kan zijn. Lumika rekent die btw niet uit.
+
+### Technisch
+
+- Opslagindeling **schema 3** (privé-boekingen, bankregels, herkenningsregels, bronsleutels). Schema 2 en 1 worden automatisch omgezet; een nieuwere indeling wordt geweigerd.
+- Nieuwe laag `domain/import` met een eigen CSV-lezer en per bron een parser; fixtures met verzonnen gegevens. 220 unit-tests en 134 browsercontroles.
+
+## 1.1.0 (2026-11-10)
+
+Een grondige opschoning van de code, zonder nieuwe functies. Alles wat je in 1.0 zag werkt nog, met dezelfde cijfers (zie de afronding hieronder).
+
+### Gewijzigd
+
+- **Geld in hele centen.** Bedragen worden niet meer als kommagetal opgeslagen, zodat optellen altijd klopt. De btw wordt per boeking afgerond op hele centen (half omhoog, ook bij creditnota's), niet over een totaal. Hierdoor kan een som van kosten één cent afwijken van 1.0: de voorbeeldgegevens geven nu € 14.029,77 aan kosten, in 1.0 was dat € 14.029,76. Omzet en verkooptotalen zijn onveranderd.
+- **Nieuwe opslagindeling (schema 2)** onder de sleutel `lumika.data`. Gegevens van versie 1 worden bij het openen automatisch omgezet; de oude opslag blijft ongemoeid staan als vangnet. Uren en kilometers staan in honderdsten opgeslagen.
+- **Strengere controle bij terugzetten** van een back-up: elk veld wordt gecontroleerd en een kapot bestand wordt als geheel geweigerd, met een melding waar het misgaat. Back-ups van versie 1 kunnen nog steeds worden teruggezet.
+- **Bevestiging bij veel boekingen tegelijk.** Een terugkerende boeking of verhuurobject dat meer dan 12 boekingen aanmaakt, vraagt eerst om bevestiging. Meer dan 240 wordt geweigerd. In 1.0 werden er stilzwijgend tot 240 aangemaakt.
+- Automatische factuurnummers volgen de factuurdatum, ook als meerdere terugkerende facturen tegelijk worden aangemaakt.
+- Een betalingstermijn van 0 dagen wordt gerespecteerd (in 1.0 werd dat 14 dagen).
+- Een factuur bewerken laat de vervaldatum staan zolang de factuurdatum niet verandert.
+- De back-up bevat nu zijn eigen back-upmoment.
+- CSV: bedragen met twee decimalen (`36,00`) en tekst die met `=`, `+`, `-` of `@` begint wordt onschadelijk gemaakt zodat Excel er geen formule van maakt.
+- Teksten over belastingregels nagelopen tegen officiële bronnen: de KOR-melding (afmelden, voorgaand jaar), het 90%-criterium bij belaste verhuur, 10 jaar bewaren van gegevens over onroerende zaken en de rubrieken in de btw-aangifte. Beweringen die niet te controleren waren zijn verwijderd of als zodanig aangeduid.
+
+### Opgelost
+
+- Een back-up of opgeslagen gegevens met een echt tijdstip (bijvoorbeeld het moment van aanmaken) werd bij het herladen als onleesbaar afgewezen. Opgeslagen gegevens die onleesbaar zijn worden nu bewaard onder een aparte sleutel en nooit overschreven, ook niet bij een tweede keer.
+- Een terugkerende boeking waarvan je de dag van de maand wijzigt boekte die maand soms twee keer.
+- Categorienamen als `constructor` gaven `NaN` in de totalen.
+- Id's van verhuurobjecten van meer dan 59 tekens konden na terugzetten niet meer worden geladen.
+
+### Technisch
+
+- Code opgesplitst in lagen (`core`, `domain`, `store`, `modules`, `ui`) met modules via een register; één bron voor de versie; een build die één bestand maakt.
+- 171 unit-tests en 110 browsercontroles (met vaste datum 2026-11-08), ESLint, `node --check` op elk bestand en op het gebouwde script, en GitHub Actions voor dit alles.
+
+## 1.0.0 (2026-11-07)
+
+Eerste versie: kern met modules Uren, Webshop, Verhuur en Transport als één bestand.

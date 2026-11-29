@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kluis-test">
+<meta name="application-version" content="@version@">
+<title>Lumika kluis-test</title>
+<style>
+:root{--bg:#F1F4F5;--surface:#fff;--ink:#0F2428;--ink-2:#51666B;--line:#D6DFE1;--brand:#0E5A62;--brand-ink:#fff;--good:#1D7A50;--bad:#B3261E;--warn:#8A5200}
+@media (prefers-color-scheme:dark){:root{--bg:#0D1618;--surface:#142124;--ink:#E4EEF0;--ink-2:#93A9AE;--line:#24373B;--brand:#5CC0C8;--brand-ink:#06181A;--good:#5CCB94;--bad:#F28B82;--warn:#E7A94A}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+main{max-width:680px;margin:0 auto;display:grid;gap:14px}
+h1{font-size:1.35rem;margin:0}
+h2{font-size:1rem;margin:0 0 8px}
+p{margin:0 0 8px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px}
+.muted{color:var(--ink-2);font-size:.9rem}
+label{display:block;font-size:.9rem;color:var(--ink-2);margin:8px 0 4px}
+input,select{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button{font:inherit;font-weight:600;padding:10px 14px;border-radius:8px;border:1px solid var(--brand);background:var(--brand);color:var(--brand-ink);cursor:pointer}
+button.ghost{background:transparent;color:var(--brand)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.state{display:inline-block;padding:2px 8px;border-radius:99px;border:1px solid var(--line);font-size:.8rem}
+.state.ok{color:var(--good);border-color:var(--good)}
+.state.no{color:var(--bad);border-color:var(--bad)}
+.recovery{font:600 1.05rem/1.5 ui-monospace,Menlo,Consolas,monospace;word-break:break-all;padding:10px;border:2px dashed var(--warn);border-radius:8px;margin:8px 0}
+#log{font:.8rem/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto;margin:0}
+ul{margin:6px 0;padding-left:20px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Lumika kluis-test</h1>
+  <p class="muted">Een proefpagina voor het versleutelde kluisbestand. Hier staan alleen verzonnen testregels in. Niet voor echte boekhouding.</p>
+
+  <section class="card" id="env">
+    <h2>Dit apparaat</h2>
+    <ul id="envlist"></ul>
+  </section>
+
+  <section class="card">
+    <h2>1. Waar staat de kluis?</h2>
+    <label for="where">Plek</label>
+    <select id="where">
+      <option value="drive">Google Drive (verborgen app-map)</option>
+      <option value="file">Bestand op deze computer (alleen Chrome of Edge)</option>
+    </select>
+    <div id="drive-box">
+      <label for="clientid">Google client-ID</label>
+      <input id="clientid" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="123456-abc.apps.googleusercontent.com">
+      <div class="row"><button id="login" type="button">Inloggen bij Google</button> <span id="loginstate" class="state no">niet ingelogd</span></div>
+      <p class="muted" id="loginnote"></p>
+    </div>
+    <div id="file-box" hidden>
+      <div class="row"><button id="pickfile" type="button">Kies of maak een bestand</button> <span id="filestate" class="state no">geen bestand</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Kluis</h2>
+    <p class="muted" id="vaultstate">Kijk eerst of er al een kluis staat.</p>
+    <div class="row"><button id="check" type="button" class="ghost">Kijk of er een kluis staat</button></div>
+    <label for="pw">Wachtwoord (minstens 12 tekens)</label>
+    <input id="pw" type="password" autocomplete="off" autocapitalize="off">
+    <div class="row">
+      <button id="create" type="button">Nieuwe kluis maken</button>
+      <button id="unlock" type="button">Openen</button>
+      <button id="lock" type="button" class="ghost">Vergrendelen</button>
+    </div>
+    <label for="rec">Of open met de herstelcode</label>
+    <input id="rec" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-...">
+    <div class="row"><button id="unlockrec" type="button" class="ghost">Openen met herstelcode</button></div>
+    <div id="recbox" hidden>
+      <p><strong>Schrijf deze herstelcode nu op.</strong> Hij wordt maar één keer getoond.</p>
+      <div class="recovery" id="recovery"></div>
+    </div>
+  </section>
+
+  <section class="card" id="work" hidden>
+    <h2>3. Testregels</h2>
+    <p class="muted" id="rev"></p>
+    <ul id="notes"></ul>
+    <div class="row">
+      <button id="add" type="button">Regel toevoegen en opslaan</button>
+      <button id="reload" type="button" class="ghost">Opnieuw laden</button>
+    </div>
+    <p class="muted">Test 1: voeg een regel toe op de pc, voeg daarna op de telefoon een regel toe zonder te laden. De tweede moet geweigerd worden.</p>
+  </section>
+
+  <section class="card">
+    <h2>Logboek</h2>
+    <pre id="log"></pre>
+    <div class="row"><button id="copylog" type="button" class="ghost">Kopieer logboek</button></div>
+  </section>
+</main>
+<script>
+/* @script */
+</script>
+</body>
+</html>

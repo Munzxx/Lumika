@@ -1,0 +1,14 @@
+Billing activity report
+"November 5, 2026 - November 12, 2026"
+Date,Type,Description,Interactions,Costs,Credits,Running balance
+"Nov 12, 2026",Campaigns,Campaign #1,4 clicks,€1.37,-€0.01,-€7.69
+"Nov 11, 2026",Campaigns,Campaign #1,"70 clicks, impressions",€8.93,-€0.02,-€9.05
+"Nov 10, 2026",Campaigns,Campaign #1,"58 clicks, impressions",€4.63,-€0.01,-€17.96
+"Nov 9, 2026",Campaigns,Campaign #1,"18 clicks, impressions",€6.00,-€0.00,-€22.58
+"Nov 8, 2026",Payments,Manual payment: Bank account  • • • • 4321. GG104TESTPAY2, --, --,-€15.05,-€28.58
+"Nov 8, 2026",Payments,Manual payment: Bank account  • • • • 4321. GG104TESTPAY1, --, --,-€15.05,-€13.53
+"Nov 8, 2026",Payments,Threshold charge: Bank account  • • • • 4321. GG104TESTPAY0, --, --,-€10.00,€1.52
+"Nov 8, 2026",Campaigns,Campaign #1,21 clicks,€10.11,-€0.01,€11.52
+"Nov 7, 2026",Payments,Manual payment: PayPal  • • • • test@example.test, --, --,-€15.05,€1.42
+"Nov 7, 2026",Campaigns,Campaign #1,8 clicks,€6.92,-€0.01,€16.47
+"Nov 6, 2026",Campaigns,Campaign #1,17 clicks,€9.56,€0.00,€9.56

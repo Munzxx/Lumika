@@ -1,0 +1,49 @@
+/* Layout: een bovenbalk met menu en uitklapmenu's, daaronder één werkkolom. De lamp (geel) is het enige warme accent, alles andere is koel teal en grijs. Op een telefoon vervangt de tabbalk onderaan het menu. */
+.app{display:flex;flex-direction:column;gap:22px;max-width:1240px;margin:0 auto}
+.app.welcome-mode{max-width:640px}
+.app.welcome-mode .topbar{display:none}
+
+/* bovenbalk */
+.topbar{position:sticky;top:8px;z-index:25;display:flex;align-items:center;gap:8px 20px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:4px 14px}
+.logo{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:700;font-size:1.35rem;letter-spacing:-.01em;color:var(--ink);text-decoration:none;flex:none}
+.logo svg{width:28px;height:28px;flex:none}
+.nav{display:flex;align-items:stretch;gap:2px;flex:1;min-width:0}
+.nav>a,.nav summary{display:flex;align-items:center;gap:6px;color:var(--ink-2);text-decoration:none;padding:14px 12px 11px;font-weight:500;white-space:nowrap;border-bottom:3px solid transparent;cursor:pointer;list-style:none;user-select:none}
+.nav summary::-webkit-details-marker,.topright summary::-webkit-details-marker{display:none}
+.nav>a:hover,.nav summary:hover,.nav details[open]>summary{color:var(--ink);background:var(--wash)}
+.nav [aria-current="page"]{color:var(--ink);border-bottom-color:var(--lamp)}
+.dd{position:relative}
+.ddmenu{position:absolute;top:calc(100% + 2px);left:0;min-width:200px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.18);padding:6px;display:flex;flex-direction:column;z-index:30}
+.ddmenu.right{left:auto;right:0}
+.ddmenu.wide{width:min(380px,86vw);gap:8px;padding:12px}
+.ddmenu a{color:var(--ink);text-decoration:none;padding:9px 12px;border-radius:6px;white-space:nowrap}
+.ddmenu a:hover{background:var(--wash)}
+.ddmenu a[aria-current="page"]{background:var(--wash);font-weight:600}
+.ddtitle{font-family:var(--display);font-size:.95rem}
+.ddmenu .attn{border:0;background:none}
+.ddmenu .attn li{padding:8px 0}
+.topright{display:flex;align-items:center;gap:4px;flex:none}
+.who{color:var(--ink-2);font-size:.88rem;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:6px}
+.topright summary,.iconlink{display:flex;align-items:center;justify-content:center;position:relative;width:40px;height:40px;border-radius:8px;color:var(--ink-2);cursor:pointer;list-style:none}
+.topright summary:hover,.iconlink:hover,.bell[open]>summary{color:var(--ink);background:var(--wash)}
+.iconlink[aria-current="page"]{color:var(--ink);background:var(--wash)}
+.badge{position:absolute;top:3px;right:2px;min-width:17px;height:17px;border-radius:9px;background:var(--lamp);color:#1A1200;font:700 .68rem/17px var(--body);text-align:center;padding:0 4px}
+@media (max-width:1020px){
+  .topbar{flex-wrap:wrap}
+  .nav{order:3;flex-basis:100%;overflow:visible}
+  .nav>a,.nav summary{padding:10px 10px 8px}
+  .topright{margin-left:auto}
+}
+@media (max-width:760px){
+  .app:not(.welcome-mode) .nav{display:none}
+  .who{display:none}
+}
+
+main{min-width:0;display:flex;flex-direction:column;gap:22px}
+#view{display:flex;flex-direction:column;gap:22px;min-width:0}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;justify-content:space-between}
+.tools{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.sel{display:flex;flex-direction:column;gap:2px}
+.lead{color:var(--ink-2);max-width:68ch}
+

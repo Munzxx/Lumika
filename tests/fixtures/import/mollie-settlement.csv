@@ -1,0 +1,4 @@
+Date,Payment method,Currency,Amount,Status,ID,Description,Consumer name,Consumer bank account,Consumer BIC,Settlement currency,Settlement amount,Settlement reference,Amount refunded
+2026-11-07 10:14:50,ideal,EUR,39.90,paidout,tr_TestPayment0002,refMollieBBBB2222,Test Klant,NL00TEST0000000002,TESTNL2A,EUR,39.90,11111111.2611.01,
+2026-11-06 13:55:25,ideal,EUR,21.90,paidout,tr_TestPayment0001,refMollieAAAA1111,Test Klant,NL00TEST0000000003,TESTNL2A,EUR,21.90,11111111.2611.01,
+2026-11-11 06:32:43,,EUR,-0.78,,,Withheld fees MOL-NL-R2026.0000000001,,,,EUR,-0.78,11111111.2611.01,

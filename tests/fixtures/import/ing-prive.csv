@@ -1,0 +1,4 @@
+"Datum";"Naam / Omschrijving";"Rekening";"Tegenrekening";"Code";"Af Bij";"Bedrag (EUR)";"Mutatiesoort";"Mededelingen"
+"20261110";"Shopify";"NL00TEST0000000009";"IE00TEST00000000000002";"IC";"Af";"45,36";"Incasso";"Shopify payment, test"
+"20261108";"Supermarkt Test";"NL00TEST0000000009";"NL00TEST0000000012";"BA";"Af";"12,10";"Betaalautomaat";"Pas 1"
+"20261107";"Oranje spaarrekening";"NL00TEST0000000009";"NL00TEST0000000001";"OV";"Af";"15,00";"Overschrijving";"Naar zakelijk"

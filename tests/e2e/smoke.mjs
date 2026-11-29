@@ -1,0 +1,840 @@
+// Browser tests against the built single file (dist/index.html), with the date fixed at 2026-11-08.
+// Run with `npm run test:e2e` after `npm run build`. Exits with a non-zero code on any failure.
+import { chromium } from 'playwright';
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'node:http';
+import worker from '../../worker/src/index.js';
+import { mockBunq, payment } from '../helpers/mock-bunq.js';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+// The page is served over local http, like the real thing. Chromium's localStorage on file:// sometimes comes back
+// empty after a reload, which made these tests flaky.
+const appHtml = readFileSync(join(root, 'dist', 'index.html'));
+const appServer = createServer((_req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end(appHtml);
+});
+await new Promise((resolve) => appServer.listen(0, '127.0.0.1', resolve));
+const URL_APP = `http://127.0.0.1:${appServer.address().port}/`;
+const FIXED_NOW = new Date('2026-11-08T12:00:00+01:00');
+const baseline = JSON.parse(readFileSync(join(root, 'tests/e2e/fixtures/baseline-v1.0.json'), 'utf8'));
+const legacy = readFileSync(join(root, 'tests/e2e/fixtures/legacy-v1.json'), 'utf8');
+const tmp = mkdtempSync(join(tmpdir(), 'lumika-e2e-'));
+
+const failures = [];
+let passed = 0;
+const check = (name, ok, detail = '') => {
+  if (ok) passed++;
+  else failures.push(`${name}${detail ? ` — ${detail}` : ''}`);
+};
+const eq = (name, actual, expected) => check(name, actual === expected, `verwacht ${JSON.stringify(expected)}, kreeg ${JSON.stringify(actual)}`);
+const flat = (text) => text.replace(/\s+/g, ' ').trim();
+
+const browser = await chromium.launch();
+const pageErrors = [];
+
+async function open({ viewport = { width: 1280, height: 900 }, init, colorScheme } = {}) {
+  const context = await browser.newContext({ viewport, locale: 'nl-NL', timezoneId: 'Europe/Amsterdam', acceptDownloads: true, colorScheme });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) pageErrors.push(`console: ${m.text()}`);
+  });
+  await page.clock.setFixedTime(FIXED_NOW);
+  // These tests are about the app itself, with data kept in the browser the way it was before the vault.
+  // The vault and the start screen have their own test file (vault-app.mjs).
+  await page.addInitScript(() => {
+    try {
+      if (!localStorage.getItem('lumika.mode')) localStorage.setItem('lumika.mode', 'browser');
+    } catch {
+      /* blocked storage: the app falls back to memory */
+    }
+  });
+  if (init) await page.addInitScript(init);
+  await page.goto(URL_APP);
+  return { context, page };
+}
+const go = async (page, hash) => {
+  await page.evaluate((h) => { location.hash = h; }, hash);
+  await page.waitForTimeout(60);
+};
+const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('lumika.data')));
+const rows = (page) => page.locator('#view tbody tr').count();
+const submit = async (page, form) => {
+  await page.click(`form[data-form=${form}] button[type=submit]`);
+  await page.waitForTimeout(80);
+};
+
+// --- 1. Demo data against the v1.0 baseline ----------------------------------------------------
+// Sales-only figures must match exactly. Expense figures may differ by cents: v1.0 added up
+// unrounded floating point btw, v1.1 rounds the btw of every document to whole cents.
+const NUMBER = /-?\d{1,3}(?:\.\d{3})*(?:,\d+)?|-?\d+(?:,\d+)?/g;
+const parseNl = (s) => Number(s.replace(/\./g, '').replace(',', '.'));
+function sameFigures(name, actual, expected, tolerance) {
+  const shape = (s) => s.replace(NUMBER, '#');
+  eq(`${name}: tekst`, shape(actual), shape(expected));
+  const a = actual.match(NUMBER) ?? [];
+  const e = expected.match(NUMBER) ?? [];
+  eq(`${name}: aantal getallen`, a.length, e.length);
+  e.forEach((token, i) => {
+    if (a[i] === undefined) return;
+    const money = token.includes(',');
+    const diff = Math.abs(parseNl(a[i]) - parseNl(token));
+    check(`${name}: getal ${i + 1} (${token})`, money ? diff <= tolerance : diff === 0, `kreeg ${a[i]}`);
+  });
+}
+{
+  const { context, page } = await open();
+  eq('welkom toont kop', flat(await page.locator('h1').first().innerText()), 'Boekhouden voor kleine ondernemers');
+  await page.click('[data-act=demo]');
+  await page.waitForTimeout(150);
+  const exactViews = new Set(['verkoop', 'terugkerend', 'contacten', 'uren', 'verhuur', 'transport']);
+  for (const view of Object.keys(baseline)) {
+    await go(page, view);
+    const want = baseline[view];
+    // The dashboard is a set of widgets now: the btw table and the module overviews hold the old rows.
+    const dashboard = view === 'overzicht';
+    eq(`demo ${view}: aantal rijen`, dashboard ? (await page.locator('#view [data-widget=tax] tbody tr').count()) + (await page.locator('#view .modgrid tbody tr').count()) : await rows(page), want.rows);
+    const tol = exactViews.has(view) ? 0 : 0.6;
+    const pick = async (selector, joiner = ' ') => ((await page.locator(selector).count()) ? flat((await page.locator(selector).allInnerTexts()).join(joiner)) : '');
+    if (want.stats) sameFigures(`demo ${view}: kerncijfers`, await pick('.stats'), want.stats, tol);
+    if (want.foot.length) sameFigures(`demo ${view}: totaalregel`, await pick(dashboard ? '#view [data-widget=tax] tfoot tr' : '#view tfoot tr', ' | '), flat(want.foot.join(' | ')), tol);
+    if (want.attention) sameFigures(`demo ${view}: aandacht`, await pick('.attn'), want.attention, tol);
+    if (want.widgets) sameFigures(`demo ${view}: modules`, await pick('.modgrid'), want.widgets, tol);
+  }
+  // sales-only totals must be exact
+  await go(page, 'verkoop');
+  eq('demo verkoop totaal exact', flat(await page.locator('#view tfoot tr').innerText()), flat(baseline.verkoop.foot[0]));
+  await context.close();
+}
+
+// --- 2. KOR, webshop fee, recurring subscription ------------------------------------------------
+{
+  const { context, page } = await open({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
+  await page.fill('input[name=name]', 'Mijn Webshop');
+  await page.check('input[name=kor][value=yes]');
+  await page.check('input[name=mod_webshop]');
+  await page.check('input[name=mod_uren]');
+  await submit(page, 'welcome');
+  check('KOR-paneel zichtbaar', (await page.locator('#view [data-widget=tax]').innerText()).includes('KOR-grens 2026'));
+  await go(page, 'verkoop');
+  check('KOR: geen btw-keuze in het verkoopformulier', (await page.locator('form[data-form=inc] [name=vatRate]').count()) === 0);
+  await page.fill('form[data-form=inc] [name=party]', 'Klant A');
+  await page.fill('form[data-form=inc] [name=amount]', '15000');
+  await page.fill('form[data-form=inc] [name=x_fee]', '12,50');
+  await submit(page, 'inc');
+  await go(page, 'overzicht');
+  const panel = flat(await page.locator('#view [data-widget=tax]').innerText());
+  check('KOR 75% waarschuwing', panel.includes('Let op') && panel.includes('€ 15.000,00') && panel.includes('€ 5.000,00'), panel);
+  const stats = flat(await page.locator('.stats').innerText());
+  check('webshop-kosten tellen mee', stats.includes('KOSTEN € 12,50') && stats.includes('WINST € 14.987,50'), stats);
+  await go(page, 'terugkerend');
+  await page.fill('form[data-form=rec] [name=party]', 'Shopify');
+  await page.fill('form[data-form=rec] [name=desc]', 'Abonnement {maand} {jaar}');
+  await page.fill('form[data-form=rec] [name=amount]', '36');
+  await page.fill('form[data-form=rec] [name=start]', '2026-09-10');
+  await submit(page, 'rec');
+  await go(page, 'uitgaven');
+  const texts = (await page.locator('#view tbody tr').allInnerTexts()).map(flat);
+  eq('abonnement: twee boekingen (sep, okt)', texts.length, 2);
+  check('abonnement: tokens ingevuld', texts.some((t) => t.includes('Abonnement oktober 2026')) && texts.some((t) => t.includes('Abonnement september 2026')), texts.join(' | '));
+  // idempotence: reloading never duplicates
+  const before = (await stored(page)).entries.length;
+  await page.reload();
+  await page.waitForTimeout(150);
+  await page.reload();
+  await page.waitForTimeout(150);
+  eq('herladen maakt geen dubbele boekingen', (await stored(page)).entries.length, before);
+  await context.close();
+}
+
+// --- 3. Rentals: normal, and the confirmation for many bookings ----------------------------------
+{
+  const { context, page } = await open();
+  await page.fill('input[name=name]', 'Test BV');
+  await page.check('input[name=mod_verhuur]');
+  await page.check('input[name=mod_transport]');
+  await submit(page, 'welcome');
+  await go(page, 'verhuur');
+  const fillRental = async (name, start) => {
+    await page.fill('form[data-form=rental] [name=name]', name);
+    await page.fill('form[data-form=rental] [name=tenant]', 'Huurder X');
+    await page.fill('form[data-form=rental] [name=rent]', '1000');
+    await page.selectOption('form[data-form=rental] [name=vatRate]', '21');
+    await page.fill('form[data-form=rental] [name=start]', start);
+    await submit(page, 'rental');
+  };
+  await fillRental('Loods Z', '2026-08-01');
+  let data = await stored(page);
+  const invoices = data.entries.filter((e) => e.type === 'inc');
+  eq('huur: vier facturen (aug t/m nov)', invoices.length, 4);
+  eq('huur: oplopende nummers', invoices.map((e) => e.number).sort().join(','), '2026-0001,2026-0002,2026-0003,2026-0004');
+  check('huur: geen bevestiging bij weinig facturen', (await page.locator('#banner .banner.warn').count()) === 0);
+
+  // 23 invoices needs a confirmation. Cancelling must change nothing.
+  await fillRental('Loods Y', '2025-01-01');
+  const banner = flat(await page.locator('#banner').innerText());
+  check('bevestiging gevraagd bij 23 facturen', banner.includes('23 huurfacturen'), banner);
+  eq('nog niets aangemaakt voor bevestiging', (await stored(page)).entries.length, 4);
+  await page.click('[data-act=pending-no]');
+  await page.waitForTimeout(60);
+  eq('annuleren laat alles ongemoeid', (await stored(page)).moduleData.verhuur.rentals.length, 1);
+  await fillRental('Loods Y', '2025-01-01');
+  await page.click('[data-act=pending-yes]');
+  await page.waitForTimeout(100);
+  data = await stored(page);
+  eq('bevestigen maakt 23 extra facturen', data.entries.length, 4 + 23);
+  eq('twee objecten', data.moduleData.verhuur.rentals.length, 2);
+
+  // an absurd start date is refused
+  await page.fill('form[data-form=rental] [name=name]', 'Oud');
+  await page.fill('form[data-form=rental] [name=rent]', '10');
+  await page.fill('form[data-form=rental] [name=start]', '1990-01-01');
+  await submit(page, 'rental');
+  check('meer dan 240 facturen wordt geweigerd', (await page.locator('form[data-form=rental] .err').innerText()).includes('240'));
+  eq('en maakt niets aan', (await stored(page)).entries.length, 4 + 23);
+
+  // vehicle, trip, linked expense, edit and delete
+  await go(page, 'transport');
+  await page.fill('form[data-form=vehicle] [name=name]', 'Bus');
+  await submit(page, 'vehicle');
+  await page.fill('form[data-form=trip] [name=km]', '200');
+  await page.selectOption('form[data-form=trip] [name=vehicle]', { index: 1 });
+  await submit(page, 'trip');
+  await go(page, 'uitgaven');
+  await page.fill('form[data-form=exp] [name=party]', 'Shell');
+  await page.fill('form[data-form=exp] [name=amount]', '121');
+  await page.selectOption('form[data-form=exp] [name=cat]', 'Brandstof');
+  await page.selectOption('form[data-form=exp] [name=x_vehicle]', { index: 1 });
+  check('uitgave-voorbeeld rekent btw uit', flat(await page.locator('form[data-form=exp] .preview').innerText()).includes('€ 21,00'));
+  await submit(page, 'exp');
+  await go(page, 'transport');
+  const vehicleRow = flat(await page.locator('#view tbody tr').first().innerText());
+  check('voertuig: km, kosten en kosten per km', vehicleRow.includes('200') && vehicleRow.includes('€ 100,00') && vehicleRow.includes('€ 0,50'), vehicleRow);
+  await go(page, 'uitgaven');
+  await page.click('#view tbody tr:first-child [data-act=edit]');
+  eq('bewerken: bedrag staat ingevuld', await page.inputValue('form[data-form=exp] [name=amount]'), '121,00');
+  await page.fill('form[data-form=exp] [name=amount]', '242');
+  await submit(page, 'exp');
+  check('bewerken: nieuw bedrag zichtbaar', flat(await page.locator('#view tbody tr').first().innerText()).includes('€ 242,00'));
+  await page.click('#view tbody tr:first-child [data-act=del]');
+  check('verwijderen vraagt bevestiging', flat(await page.locator('#view tbody tr:first-child .act').innerText()).includes('Zeker?'));
+  await page.click('#view tbody tr:first-child [data-act=del-yes]');
+  await page.waitForTimeout(80);
+  eq('verwijderd', await rows(page), 1); // empty-state row remains
+  check('lege toestand getoond', flat(await page.locator('#view tbody').innerText()).includes('Nog geen uitgaven'));
+
+  // deleting a rental stops its schedule but keeps the invoices
+  await go(page, 'verhuur');
+  const first = await page.locator('#view tbody tr [data-act=del]').first();
+  await first.click();
+  await page.click('#view tbody [data-act=del-yes]');
+  await page.waitForTimeout(80);
+  data = await stored(page);
+  eq('object verwijderd', data.moduleData.verhuur.rentals.length, 1);
+  eq('facturen blijven staan', data.entries.length, 4 + 23);
+  eq('schema van het object is weg', data.recurring.length, 1);
+
+  // backup, csv, restore, bad file, legacy backup
+  await go(page, 'instellingen');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#view [data-act=backup]')]);
+  const backupPath = join(tmp, 'backup.json');
+  await download.saveAs(backupPath);
+  const backup = JSON.parse(readFileSync(backupPath, 'utf8'));
+  check('back-up heeft kop en schemaversie', backup.app === 'lumika' && backup.schemaVersion === 6 && backup.format === 1);
+  eq('back-up bevat alle boekingen', backup.data.entries.length, 4 + 23);
+  const [csvDownload] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=csv]')]);
+  const csvPath = join(tmp, 'export.csv');
+  await csvDownload.saveAs(csvPath);
+  const csv = readFileSync(csvPath, 'utf8');
+  check('csv: BOM, kop en decimale komma', csv.startsWith('﻿Soort;Datum') && csv.includes('1000,00') && csv.includes('Rit'));
+
+  const fresh = await open();
+  await fresh.page.setInputFiles('input[data-file=restore]', backupPath);
+  await fresh.page.waitForTimeout(300);
+  eq('terugzetten in lege app', (await stored(fresh.page)).entries.length, 4 + 23);
+  await fresh.context.close();
+
+  const badPath = join(tmp, 'bad.json');
+  writeFileSync(badPath, '{"x":1}');
+  const bad = await open();
+  await bad.page.setInputFiles('input[data-file=restore]', badPath);
+  await bad.page.waitForTimeout(200);
+  check('verkeerd bestand: melding en welkom blijft', (await bad.page.locator('#toast').innerText()).includes('geen Lumika-back-up') && (await bad.page.locator('h1').first().innerText()).includes('Boekhouden'));
+  const brokenPath = join(tmp, 'broken.json');
+  const broken = structuredClone(backup);
+  broken.data.entries[0].amount = 12.5; // a float is not a valid amount in cents
+  writeFileSync(brokenPath, JSON.stringify(broken));
+  await bad.page.setInputFiles('input[data-file=restore]', brokenPath);
+  await bad.page.waitForTimeout(200);
+  check('back-up met kommagetal als bedrag wordt geweigerd', (await bad.page.locator('#toast').innerText()).includes('kan niet worden teruggezet'));
+  eq('en er is niets opgeslagen', await bad.page.evaluate(() => localStorage.getItem('lumika.data')), null);
+  const legacyPath = join(tmp, 'legacy-backup.json');
+  writeFileSync(legacyPath, JSON.stringify({ app: 'lumika', v: 1, exported: '2026-01-01T00:00:00Z', data: JSON.parse(legacy) }));
+  await bad.page.setInputFiles('input[data-file=restore]', legacyPath);
+  await bad.page.waitForTimeout(300);
+  const migrated = await stored(bad.page);
+  check('v1-back-up wordt omgezet naar centen', migrated.schemaVersion === 6 && migrated.entries[0].amount === 45050 && migrated.moduleData.uren.hours[0].hours100 === 150);
+  await bad.context.close();
+
+  // user text is shown as text, never run
+  await go(page, 'verkoop');
+  await page.fill('form[data-form=inc] [name=party]', '<img src=x onerror=window.__x=1>');
+  await page.fill('form[data-form=inc] [name=amount]', '5');
+  await submit(page, 'inc');
+  eq('geen script uitgevoerd', await page.evaluate(() => window.__x === 1), false);
+  check('tekst getoond als tekst', flat(await page.locator('#view tbody').innerText()).includes('<img src=x'));
+  await go(page, 'terugkerend');
+  await page.selectOption('form[data-form=rec] [name=kind]', 'inc');
+  check('terugkerend: uitgavevelden verborgen bij verkoop', await page.locator('form[data-form=rec] label[data-for=exp]').first().isHidden());
+  await context.close();
+}
+
+// --- 4. Input validation messages --------------------------------------------------------------
+{
+  const { context, page } = await open();
+  await submit(page, 'welcome');
+  await go(page, 'verkoop');
+  await page.fill('form[data-form=inc] [name=amount]', 'abc');
+  await submit(page, 'inc');
+  check('ongeldig bedrag geeft melding', (await page.locator('form[data-form=inc] .err').innerText()).includes('bedrag'));
+  await page.fill('form[data-form=inc] [name=amount]', '49.95');
+  check('punt als decimaalteken wordt begrepen', flat(await page.locator('form[data-form=inc] .preview').innerText()).includes('€ 10,49'));
+  await page.fill('form[data-form=inc] [name=amount]', '1.500');
+  check('1.500 is duizendvijfhonderd euro', flat(await page.locator('form[data-form=inc] .preview').innerText()).includes('€ 315,00'));
+  await context.close();
+}
+
+// --- 5. Data coming from the old version, and unreadable data ------------------------------------
+{
+  const { context, page } = await open({ init: `if (!localStorage.getItem('lumika.data') && !localStorage.getItem('lumika.v1')) localStorage.setItem('lumika.v1', ${JSON.stringify(legacy)});` });
+  const stats = flat(await page.locator('.stats').innerText());
+  check('v1-gegevens worden overgenomen', stats.includes('OMZET € 450,50') && stats.includes('KOSTEN € 8,26'), stats);
+  const data = await stored(page);
+  eq('nieuwe opslag is schema 6', data.schemaVersion, 6);
+  check('oude opslag blijft als vangnet staan', await page.evaluate(() => localStorage.getItem('lumika.v1') !== null));
+  await context.close();
+}
+{
+  const { context, page } = await open({ init: `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', '{kapot');` });
+  check('corrupte opslag: melding getoond', flat(await page.locator('#banner').innerText()).includes('niet worden gelezen'));
+  eq('corrupte opslag: kopie bewaard', await page.evaluate(() => localStorage.getItem('lumika.corrupt')), '{kapot');
+  check('corrupte opslag: app start leeg', (await page.locator('h1').first().innerText()).includes('Boekhouden'));
+  await context.close();
+}
+
+// --- 5b. Import: files, check list, booking, importing again, privé page ---------------------------
+{
+  const dir = join(root, 'tests/fixtures/import');
+  const files = ['shopify-orders', 'mollie-settlement', 'shopify-payouts', 'bunq', 'google-ads', 'ing-prive'].map((n) => join(dir, `${n}.csv`));
+  const { context, page } = await open();
+  await page.check('input[name=kor][value=yes]');
+  await submit(page, 'welcome');
+  await go(page, 'import');
+  await page.setInputFiles('input[data-file=import]', files);
+  await page.waitForSelector('.impitem');
+  let text = flat(await page.locator('#view').innerText());
+  check('import: alle zes bestanden herkend', ['Shopify-bestellingen', 'Mollie-afrekening', 'Shopify-uitbetalingen', 'Google Ads-rapport'].every((t) => text.includes(t)), text.slice(0, 400));
+  eq('import: vier bestellingen in de lijst', await page.locator('.impitem:has-text("Bestelling #")').count(), 4);
+
+  // Booking without saying who paid is refused, and nothing is stored.
+  await page.click('[data-act=imp-apply]');
+  check('import: bron onbekend geeft melding', (await page.locator('#view .err:not([hidden])').first().innerText()).includes('zakelijk of privé'));
+  eq('import: niets bewaard na weigering', (await stored(page)).entries.length, 0);
+
+  await page.selectOption('select[data-imp=role][data-id="1"]', 'private');
+  await page.locator('[data-act=imp-all-private]').nth(1).click(); // Google payments: paid privately
+  const collective = page.locator('.impitem:has-text("Collective") select[data-imp=source]');
+  await collective.selectOption('business');
+  text = flat(await page.locator('#view').innerText());
+  check('import: privérekening alleen gebruikt om te koppelen', text.includes('van je privérekening'), text.slice(-400));
+  await page.click('[data-act=imp-apply]');
+  check('import: bevestiging gevraagd', flat(await page.locator('#banner').innerText()).includes('Je boekt'));
+  eq('import: nog niets bewaard voor bevestiging', (await stored(page)).entries.length, 0);
+  await page.click('[data-act=pending-yes]');
+  await page.waitForTimeout(100);
+  const data = await stored(page);
+  eq('import: vier verkopen geboekt', data.entries.filter((e) => e.type === 'inc').length, 4);
+  eq('import: omzet is de som van de bestellingen', data.entries.filter((e) => e.type === 'inc').reduce((n, e) => n + e.amount, 0), 11360);
+  eq('import: twee kosten (Mollie, Collective)', data.entries.filter((e) => e.type === 'exp').length, 2);
+  eq('import: vier Google-betalingen als privé in natura', data.entries.filter((e) => e.type === 'prv' && e.natura).reduce((n, e) => n + e.amount, 0), 5515);
+  check('import: geen IBAN of rekeningnummer bewaard', !/\b[A-Z]{2}\d{2}[A-Z]{4}\d{10}\b/.test(JSON.stringify(data)));
+  check('import: privérekening niet bewaard', !JSON.stringify(data.bankLines).includes('Supermarkt') && !JSON.stringify(data.bankLines).includes('Naar zakelijk'), '');
+  const kept = data.bankLines.find((l) => l.amount === 1500);
+  check('import: een niet gekozen bankregel blijft bewaard als niet gekoppeld', kept?.status === 'open' && kept.entryIds.length === 0, JSON.stringify(kept));
+  await go(page, 'overzicht');
+  const stats = flat(await page.locator('.stats').innerText());
+  check('import: omzet en kosten op het overzicht', stats.includes('OMZET € 113,60') && stats.includes('KOSTEN € 46,14'), stats);
+
+  // The same files again must not book anything twice.
+  await go(page, 'import');
+  await page.setInputFiles('input[data-file=import]', files);
+  await page.waitForSelector('.imphead, [data-act=imp-apply]');
+  eq('import: opnieuw importeren toont geen bestelling meer', await page.locator('.impitem:has-text("Bestelling #")').count(), 0);
+  eq('import: opnieuw importeren: geen kosten meer', await page.locator('.impitem:has-text("Mollie-kosten")').count(), 0);
+  await page.selectOption('select[data-imp=role][data-id="1"]', 'private');
+  check('import: opnieuw importeren: niets te boeken', await page.locator('[data-act=imp-apply]').isDisabled());
+  const before = (await stored(page)).entries.length;
+  eq('import: aantal boekingen blijft gelijk', before, data.entries.length);
+
+  await go(page, 'prive');
+  const prive = flat(await page.locator('#view').innerText());
+  check('privé: stortingen in natura zichtbaar', prive.includes('Stortingen € 55,15') && prive.includes('waarvan in natura € 55,15'), prive.slice(0, 300));
+  await page.fill('form[data-form=prv] [name=amount]', '15,00');
+  await page.fill('form[data-form=prv] [name=desc]', 'Eigen inleg');
+  await submit(page, 'prv');
+  check('privé: eigen storting toegevoegd', flat(await page.locator('#view').innerText()).includes('Stortingen € 70,15'));
+  await go(page, 'overzicht');
+  const after = flat(await page.locator('.stats').innerText());
+  check('privé: telt niet mee voor omzet en kosten', after.includes('OMZET € 113,60') && after.includes('KOSTEN € 46,14'), after);
+
+  // Foreign supplier warning
+  await go(page, 'uitgaven');
+  await page.fill('form[data-form=exp] [name=party]', 'Buitenlandse Dienst');
+  await page.fill('form[data-form=exp] [name=amount]', '20,00');
+  await page.check('form[data-form=exp] [name=foreign]');
+  await submit(page, 'exp');
+  check('buitenland: waarschuwing bij uitgaven', flat(await page.locator('#view').innerText()).includes('buitenlandse leverancier'));
+  await go(page, 'overzicht');
+  check('buitenland: waarschuwing op overzicht', flat(await page.locator('#view .attn').innerText()).includes('buitenlandse leverancier'));
+  const csv = await page.evaluate(() => document.title);
+  check('app blijft werken', csv.startsWith('Lumika'));
+  await context.close();
+}
+
+// --- 5b2. PayPal-transacties and the import button on Verkopen --------------------------------------
+{
+  const dir = join(root, 'tests/fixtures/import');
+  const files = ['shopify-orders', 'paypal-transactions'].map((n) => join(dir, `${n}.csv`));
+  const { context, page } = await open();
+  await page.check('input[name=kor][value=yes]');
+  await submit(page, 'welcome');
+
+  // The button on Verkopen leads to the import page.
+  await go(page, 'verkoop');
+  await page.click('#view a.btn:has-text("Orders importeren")');
+  await page.waitForSelector('input[data-file=import]', { state: 'attached' });
+  check('verkopen: de knop opent het importscherm', (await page.evaluate(() => location.hash)) === '#import' && (await page.locator('#view h2, #view h1').first().innerText()).includes('Importeren'));
+  check('import: uitleg voor dropshipping staat bovenaan', flat(await page.locator('#view').innerText()).includes('Dropshipping?'));
+
+  await page.setInputFiles('input[data-file=import]', files);
+  await page.waitForSelector('.impitem');
+  const text = flat(await page.locator('#view').innerText());
+  check('paypal: bestand herkend', text.includes('PayPal-transacties') && text.includes('3 klantbetalingen, 1 opname; 4 andere regels genegeerd'), text.slice(0, 500));
+  check('paypal: controle in de lijst', text.includes('3 klantbetalingen, 3 gekoppeld aan een bestelling') || text.includes('3 klantbetalingen, 2 gekoppeld aan een bestelling'), text.slice(0, 900));
+  eq('paypal: drie kostenregels', await page.locator('.impitem:has-text("PayPal-kosten")').count(), 3);
+  check('paypal: geen namen of privéaankopen op het scherm', !text.includes('Test Klant') && !text.includes('Testwinkel') && !text.includes('Test Abonnement') && !text.includes('example.test'), '');
+
+  await page.click('[data-act=imp-apply]');
+  await page.click('[data-act=pending-yes]');
+  await page.waitForTimeout(100);
+  const data = await stored(page);
+  eq('paypal: omzet komt alleen uit de bestellingen', data.entries.filter((e) => e.type === 'inc').length, 4);
+  const fees = data.entries.filter((e) => e.type === 'exp' && e.party === 'PayPal');
+  eq('paypal: drie PayPal-kosten geboekt', fees.length, 3);
+  eq('paypal: kosten zijn de som van de kosten in het bestand', fees.reduce((n, e) => n + e.amount, 0), 140 + 120 + 200);
+  check('paypal: geen persoonsgegevens bewaard', !/Test Klant|Teststraat|example\.test|Testwinkel/.test(JSON.stringify(data)));
+  await context.close();
+}
+
+// --- 5c. Bonnen: photos, linking, deleting, backup with photos, import match, phone layout ----------
+{
+  const photos = ['bon-testwinkel', 'bon-kantoor'].map((n) => join(root, 'tests/fixtures/receipts', `${n}.jpg`));
+  const { context, page } = await open();
+  await page.check('input[name=kor][value=yes]');
+  await submit(page, 'welcome');
+  await go(page, 'bonnen');
+  await page.setInputFiles('#view input[data-file=receipt] >> nth=1', photos);
+  await page.waitForSelector('.rcard >> nth=1');
+  let data = await stored(page);
+  eq('bonnen: twee bonnen bewaard', data.receipts.length, 2);
+  check('bonnen: foto is verkleind', data.receipts.every((r) => r.size > 0 && r.size < 400000), JSON.stringify(data.receipts.map((r) => r.size)));
+  await page.waitForFunction(() => [...document.querySelectorAll('img[data-photo]')].every((i) => i.naturalWidth > 0));
+  const widths = await page.$$eval('img[data-photo]', (list) => list.map((i) => i.naturalWidth));
+  eq('bonnen: de brede foto is verkleind tot 1600 pixels', Math.max(...widths), 1600);
+  check('bonnen: geen filenaam bewaard', !JSON.stringify(data).includes('bon-testwinkel') && !JSON.stringify(data).includes('.jpg'));
+
+  // Edit the first receipt so it can be matched
+  await page.click('.rcard >> nth=0 >> text=Wijzig');
+  await page.fill('form[data-form=rcpt] [name=party]', 'Testwinkel BV');
+  await page.fill('form[data-form=rcpt] [name=date]', '2026-11-12');
+  await page.fill('form[data-form=rcpt] [name=amount]', '14,64');
+  await submit(page, 'rcpt');
+  data = await stored(page);
+  check('bonnen: gegevens op de bon bewaard', data.receipts.some((r) => r.amount === 1464 && r.date === '2026-11-12'));
+
+  // An expense with the same amount: the receipt is suggested, linking marks it
+  await go(page, 'uitgaven');
+  await page.fill('form[data-form=exp] [name=party]', 'Testwinkel BV');
+  await page.fill('form[data-form=exp] [name=amount]', '14,64');
+  await page.fill('form[data-form=exp] [name=date]', '2026-11-13');
+  await page.uncheck('form[data-form=exp] [name=receipt]');
+  await submit(page, 'exp');
+  await go(page, 'bonnen');
+  await page.click('.rcard:has-text("Testwinkel BV") summary');
+  check('bonnen: uitgave met gelijk bedrag wordt voorgesteld', await page.locator('.rcard .suggest button').count() === 1);
+  await page.click('.rcard .suggest button');
+  await page.waitForTimeout(80);
+  data = await stored(page);
+  const linked = data.receipts.find((r) => r.entryId);
+  check('bonnen: gekoppeld aan de uitgave', Boolean(linked) && data.entries.find((e) => e.id === linked.entryId).receipt === true);
+
+  // A second photo straight onto the expense
+  await go(page, 'uitgaven');
+  check('uitgaven: foto-label zichtbaar', flat(await page.locator('#view tbody').innerText()).includes('Foto'));
+  await page.setInputFiles('#view tbody input[data-file=receipt]', photos[1]);
+  await page.waitForTimeout(400);
+  data = await stored(page);
+  eq('uitgaven: derde bon bewaard en gekoppeld', data.receipts.filter((r) => r.entryId).length, 2);
+  check('uitgaven: twee foto\'s getoond', flat(await page.locator('#view tbody').innerText()).includes("2 foto's"));
+
+  // Deleting the expense keeps the receipts (open again), or removes the photos too
+  await page.click('#view tbody [data-act=del]');
+  check('uitgaven: verwijderen vraagt naar de foto', flat(await page.locator('#view tbody').innerText()).includes('Verwijder ook de foto'));
+  await page.click('#view tbody [data-act=del-yes]');
+  await page.waitForTimeout(80);
+  data = await stored(page);
+  check('uitgaven: bonnen blijven open bewaard', data.receipts.length === 3 && data.receipts.every((r) => !r.entryId), JSON.stringify(data.receipts.map((r) => r.entryId)));
+
+  // Backup with photos, wipe, restore
+  await go(page, 'instellingen');
+  check('back-up: vinkje voor foto\'s', await page.locator('#bk-photos').isChecked());
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#view [data-act=backup]')]);
+  const backupPath = join(tmp, 'met-fotos.json');
+  await download.saveAs(backupPath);
+  const backup = JSON.parse(readFileSync(backupPath, 'utf8'));
+  eq('back-up: drie foto\'s in het bestand', Object.keys(backup.photos ?? {}).length, 3);
+  check('back-up: alleen JPEG-data', Object.values(backup.photos).every((u) => u.startsWith('data:image/jpeg;base64,')));
+  await page.click('[data-act=wipe]');
+  await page.click('[data-act=wipe-yes]');
+  await page.waitForTimeout(200);
+  await page.setInputFiles('input[data-file=restore]', backupPath);
+  await page.waitForTimeout(500);
+  await go(page, 'bonnen');
+  await page.waitForSelector('.rcard');
+  await page.waitForFunction(() => document.querySelectorAll('img[data-photo]').length === 3 && [...document.querySelectorAll('img[data-photo]')].every((i) => i.naturalWidth > 0), null, { timeout: 5000 });
+  eq('back-up: drie bonnen met foto teruggezet', await page.locator('.rcard').count(), 3);
+
+  // Import: the bank debit gets the receipt that fits
+  const csv = '"Date","Interest Date","Amount","Account","Counterparty","Name","Description"\n"2026-11-13","2026-11-13","-14,64","NL00BUNQ0000000001","NL00TEST0000000099","Testwinkel BV","Boodschappen"\n';
+  const bankPath = join(tmp, 'bank-bon.csv');
+  writeFileSync(bankPath, csv);
+  await go(page, 'import');
+  await page.setInputFiles('input[data-file=import]', bankPath);
+  await page.waitForSelector('.impitem');
+  await page.selectOption('select[data-imp=action]', 'expense');
+  await page.waitForTimeout(60);
+  const picked = await page.locator('select[data-imp=receipt]').inputValue();
+  check('import: de passende bon is voorgekozen', picked !== '', picked);
+  await page.click('[data-act=imp-apply]');
+  await page.click('[data-act=pending-yes]');
+  await page.waitForTimeout(100);
+  data = await stored(page);
+  const exp = data.entries.find((e) => e.type === 'exp');
+  check('import: uitgave gekoppeld aan de bon', Boolean(exp) && exp.receipt === true && data.receipts.filter((r) => r.entryId === exp.id).length === 1);
+  check('import: bedrag komt van de bank', exp.amount === 1464);
+  await go(page, 'overzicht');
+  check('overzicht: open bonnen gemeld', flat(await page.locator('#view .attn').innerText()).includes('nog niet gekoppeld'));
+  await context.close();
+}
+
+{
+  // Phone layout: tab bar, plus button, sheets, no sideways scrolling
+  const { context, page } = await open({ viewport: { width: 390, height: 844 } });
+  await page.check('input[name=kor][value=yes]');
+  await submit(page, 'welcome');
+  check('telefoon: tabbalk zichtbaar', await page.locator('#tabbar').isVisible());
+  check('telefoon: zijmenu verborgen', !(await page.locator('#nav').isVisible()));
+  check('telefoon: plusknop zichtbaar', await page.locator('#fab').isVisible());
+  await page.click('#fab');
+  const add = flat(await page.locator('#sheet').innerText());
+  check('telefoon: plusmenu met foto maken', add.includes('Foto maken') && add.includes('Kies uit galerij') && add.includes('Bestand uploaden') && add.includes('Uitgave handmatig'), add);
+  await page.click('#sheet [data-act=goto-form][data-id=uitgaven]');
+  await page.waitForTimeout(100);
+  check('telefoon: handmatige uitgave opent het formulier', (await page.evaluate(() => location.hash)) === '#uitgaven' && !(await page.locator('#sheet .sheet-panel').count()));
+  await page.click('#tabbar [data-act=sheet-more]');
+  const more = flat(await page.locator('#sheet').innerText());
+  check('telefoon: meer-menu', ['Bonnen', 'Privé', 'Contacten', 'Instellingen'].every((t) => more.includes(t)), more);
+  await page.click('#sheet a:has-text("Bonnen")');
+  await page.waitForTimeout(100);
+  eq('telefoon: bonnenpagina geopend', await page.evaluate(() => location.hash), '#bonnen');
+  for (const route of ['overzicht', 'verkoop', 'uitgaven', 'bonnen', 'import', 'prive', 'instellingen']) {
+    await go(page, route);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    check(`telefoon: ${route} past binnen het scherm`, overflow <= 1, `${overflow}px te breed`);
+  }
+  await context.close();
+}
+
+// --- 5d. Bank link (bunq through the Worker, with made-up answers) -------------------------------------
+{
+  const PROXY = 'https://lumika-test.example.workers.dev';
+  const mock = mockBunq({
+    apiKey: 'test-key-123',
+    payments: [
+      payment(7001, '2026-11-02 10:00:00.000000', '-12.34', 'Testwinkel', 'Kantoorspullen'),
+      payment(7002, '2026-11-03 08:30:00.000000', '25.00', 'Klant Een', 'Betaling factuur'),
+      payment(7003, '2026-11-04 23:30:00.000000', '-9.99', 'Testhosting', 'Abonnement'),
+      payment(7000, '2026-09-01 12:00:00.000000', '-1.00', 'Oud', 'Voor de begindatum'),
+    ],
+  });
+  const { context, page } = await open();
+  // The page's calls to the Worker are answered by the real Worker code, which asks the mock bunq.
+  await page.route(`${PROXY}/**`, async (route) => {
+    const req = route.request();
+    const request = new Request(req.url(), { method: req.method(), headers: req.headers(), body: req.method() === 'POST' ? req.postData() : undefined });
+    const response = await worker.fetch(request, {}, undefined, (url, init) => mock.handle(new Request(url, init)));
+    await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
+  });
+  await page.check('input[name=kor][value=yes]');
+  await submit(page, 'welcome');
+  await go(page, 'import');
+  check('bank: koppelformulier zichtbaar', await page.locator('form[data-form=bankconnect]').isVisible());
+
+  await page.fill('form[data-form=bankconnect] [name=proxy]', 'geen adres');
+  await page.fill('form[data-form=bankconnect] [name=apikey]', 'test-key-123');
+  await submit(page, 'bankconnect');
+  check('bank: ongeldig adres geeft een melding', flat(await page.locator('form[data-form=bankconnect] .err').innerText()).includes('geldig adres'));
+
+  await page.fill('form[data-form=bankconnect] [name=proxy]', PROXY);
+  await page.fill('form[data-form=bankconnect] [name=apikey]', 'verkeerde-sleutel');
+  await submit(page, 'bankconnect');
+  await page.waitForSelector('.sec .err:has-text("Invalid API key")');
+  check('bank: foute sleutel noemt de stap en het antwoord van bunq', flat(await page.locator('.sec .err').first().innerText()).includes('device-server'));
+  check('bank: foute sleutel wordt niet bewaard', (await page.evaluate(() => localStorage.getItem('lumika-bank-link'))) === null);
+
+  await page.fill('form[data-form=bankconnect] [name=apikey]', 'test-key-123');
+  await submit(page, 'bankconnect');
+  await page.waitForSelector('form[data-form=bankfetch]');
+  check('bank: gekoppeld, rekening zichtbaar zonder volledig IBAN', flat(await page.locator('form[data-form=bankfetch] select').innerText()) === 'Zakelijk …6789');
+  const link = JSON.parse(await page.evaluate(() => localStorage.getItem('lumika-bank-link')));
+  check('bank: sleutels apart bewaard', link.apiKey === 'test-key-123' && link.privateKey.length > 500 && link.accountId === 1001);
+  const withoutSecrets = JSON.stringify(await stored(page));
+  check('bank: sleutel zit niet in de boekhouddata', !withoutSecrets.includes('test-key-123') && !withoutSecrets.includes(link.privateKey.slice(0, 40)));
+
+  await page.fill('form[data-form=bankfetch] [name=since]', '2026-11-01');
+  await submit(page, 'bankfetch');
+  await page.waitForSelector('.impitem');
+  eq('bank: drie transacties in de controlelijst', await page.locator('.impitem').count(), 3);
+  const listText = flat(await page.locator('#view').innerText());
+  check('bank: oudere transactie niet opgehaald', !listText.includes('Voor de begindatum'));
+  check('bank: late avondbetaling staat op de dag in Nederland', /05 nov 2026|5 nov 2026/.test(listText), listText.slice(0, 400));
+  check('bank: tijdstempel van bunq getoond ter controle', listText.includes('2026-11-04 23:30:00.000000'));
+
+  // Book the expense and the incoming payment as matched/skip, then fetch again: nothing twice
+  const itemFor = (text) => page.locator('.impitem', { hasText: text });
+  await itemFor('Testwinkel').locator('select[data-imp=action]').selectOption('expense');
+  await itemFor('Testhosting').locator('select[data-imp=action]').selectOption('open');
+  await itemFor('Klant Een').locator('select[data-imp=action]').selectOption('open');
+  await page.click('[data-act=imp-apply]');
+  await page.click('[data-act=pending-yes]');
+  await page.waitForTimeout(100);
+  const data = await stored(page);
+  check('bank: uitgave geboekt met bunq-sleutel', data.entries.some((e) => e.type === 'exp' && e.src?.startsWith('bunq:7001') && e.amount === 1234), JSON.stringify(data.entries.map((e) => e.src)));
+  check('bank: bankregel bewaard zonder IBAN', data.bankLines.some((l) => l.key === 'bunq:7001') && !JSON.stringify(data).includes('NL00TEST'));
+  await go(page, 'import');
+  await page.fill('form[data-form=bankfetch] [name=since]', '2026-11-01');
+  await submit(page, 'bankfetch');
+  await page.waitForFunction(() => document.body.innerText.includes('al in Lumika'));
+  eq('bank: opnieuw ophalen boekt niets dubbel', await page.locator('.impitem').count(), 0);
+  check('bank: melding over al bewaarde regels', flat(await page.locator('#view').innerText()).includes('al in Lumika'));
+
+  // A bank file with the same payment: warned, not selected
+  const dupCsv = '"Date","Interest Date","Amount","Account","Counterparty","Name","Description"\n"2026-11-02","2026-11-02","-12,34","NL00BUNQ0000000001","NL00TEST0000000099","Testwinkel","Kantoorspullen"\n';
+  const dupPath = join(tmp, 'bank-dubbel.csv');
+  writeFileSync(dupPath, dupCsv);
+  await page.click('[data-act=imp-clear]');
+  await page.setInputFiles('input[data-file=import]', dupPath);
+  await page.waitForSelector('.impitem');
+  const dup = flat(await page.locator('.impitem').first().innerText());
+  check('bank: dezelfde betaling uit een bestand krijgt een waarschuwing', dup.includes('mogelijk dezelfde betaling'), dup);
+  eq('bank: die regel staat op Niet bewaren', await page.locator('.impitem select[data-imp=action]').first().inputValue(), 'drop');
+
+  // Disconnect
+  await go(page, 'import');
+  await page.click('[data-act=bank-disconnect]');
+  await page.click('[data-act=bank-disconnect-yes]');
+  await page.waitForSelector('form[data-form=bankconnect]');
+  check('bank: ontkoppelen verwijdert de sleutels', (await page.evaluate(() => localStorage.getItem('lumika-bank-link'))) === null);
+  await context.close();
+}
+
+// --- 5e. Bovenbalk, dashboard-widgets en de Bank-pagina met koppelen -------------------------------
+{
+  const { context, page } = await open();
+  await page.fill('input[name=name]', 'Testbedrijf');
+  await page.check('input[name=kor][value=yes]');
+  await page.check('input[name=mod_uren]');
+  await submit(page, 'welcome');
+
+  // Seed bank lines, an expense and sales by editing the stored data (as an import would have made them).
+  await page.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem('lumika.data'));
+    const exp = (id, date, amount, party) => ({ id, type: 'exp', date, party, desc: '', amount, vatRate: 0, cat: 'Overig', bizPct: 100, receipt: false, createdAt: 1, x: {} });
+    const inc = (id, date, amount, party) => ({ id, type: 'inc', date, party, desc: '', amount, vatRate: 0, number: '', status: 'open', paidDate: '', due: date, createdAt: 1, x: {} });
+    d.entries.push(exp('e-hosting', '2026-11-03', 2500, 'Hosting BV'), exp('e-other', '2026-10-01', 999, 'Kantoor'), inc('s1', '2026-11-02', 4000, 'Klant A'), inc('s2', '2026-11-03', 6000, 'Klant B'));
+    const line = (id, key, date, amount, name, desc) => ({ id, key, date, amount, name, desc, status: 'open', note: '', entryIds: [] });
+    d.bankLines.push(line('l1', 'bank:1', '2026-11-04', -2500, 'Hosting BV', 'Factuur 55'), line('l2', 'bank:2', '2026-11-05', -1234, 'Testwinkel', 'Kantoorspullen'), line('l3', 'bank:3', '2026-11-06', 10000, 'Mollie', 'Uitbetaling'), line('l4', 'bank:4', '2026-11-07', -777, 'Pinautomaat', 'Opname'), line('l5', 'bank:5', '2026-11-08', 1500, 'Mark', 'Storting'));
+    localStorage.setItem('lumika.data', JSON.stringify(d));
+  });
+  await page.reload();
+  await page.waitForTimeout(150);
+
+  // top bar
+  const menu = flat(await page.locator('#nav').innerText());
+  check('bovenbalk: hoofdmenu', ['Dashboard', 'Facturen', 'Kosten', 'Uren', 'Bank', 'Contacten'].every((t) => menu.includes(t)), menu);
+  check('bovenbalk: bedrijfsnaam rechts', (await page.locator('#topright').innerText()).includes('Testbedrijf'));
+  await page.click('#nav details:has-text("Facturen") summary');
+  check('bovenbalk: Facturen bevat Verkopen', (await page.locator('#nav details[open] .ddmenu').innerText()).includes('Verkopen'));
+  await page.click('#nav details[open] .ddmenu a:has-text("Verkopen")');
+  await page.waitForTimeout(80);
+  check('bovenbalk: Verkopen opent de verkooppagina', (await page.locator('#view h1').innerText()).includes('Verkopen'));
+  eq('bovenbalk: menu sluit na kiezen', await page.locator('#nav details[open]').count(), 0);
+  await page.click('#nav details:has-text("Bank") summary');
+  await page.click('body', { position: { x: 5, y: 600 } });
+  eq('bovenbalk: menu sluit bij klik ernaast', await page.locator('#nav details[open]').count(), 0);
+  await page.click('#topright .bell summary');
+  check('bovenbalk: bel toont meldingen', (await page.locator('#topright .ddmenu').innerText()).includes('niet gekoppeld'));
+  await page.keyboard.press('Escape');
+
+  // dashboard widgets
+  await go(page, 'overzicht');
+  check('dashboard: widgets aanwezig', (await page.locator('#view [data-widget]').count()) >= 8);
+  check('dashboard: bedrijfsprofiel niet compleet', (await page.locator('#view [data-widget=profile]').innerText()).includes('KvK-nummer'));
+  check('dashboard: uren-widget omdat de module aan staat', (await page.locator('#view [data-widget=hours]').count()) === 1);
+  eq('dashboard: ritten-widget niet zonder module', await page.locator('#view [data-widget=trips]').count(), 0);
+  check('dashboard: te koppelen telt open regels', flat(await page.locator('#view [data-widget=bankopen]').innerText()).includes('5'));
+  await page.click('[data-act=widgets-toggle]');
+  await page.uncheck('input[data-widget-toggle=quarters]');
+  eq('dashboard: widget uitgezet', await page.locator('#view [data-widget=quarters]').count(), 0);
+  await page.reload();
+  await page.waitForTimeout(150);
+  eq('dashboard: keuze blijft na herladen', await page.locator('#view [data-widget=quarters]').count(), 0);
+  await page.click('[data-act=widgets-toggle]');
+  await page.click('[data-act=widgets-default]');
+  eq('dashboard: standaard zet alles terug', await page.locator('#view [data-widget=quarters]').count(), 1);
+
+  // bank page
+  await go(page, 'bank');
+  eq('bank: vijf regels in de lijst', await page.locator('.txrow').count(), 5);
+  await page.fill('[data-tx=q]', 'hosting');
+  eq('bank: zoeken filtert terwijl je typt', await page.locator('.txrow').count(), 1);
+  eq('bank: invoerveld houdt de focus', await page.evaluate(() => document.activeElement?.dataset?.tx), 'q');
+  await page.fill('[data-tx=q]', '');
+  await page.click('[data-act=tx-status][data-f=open]');
+  eq('bank: filter niet gekoppeld', await page.locator('.txrow').count(), 5);
+  await page.fill('[data-tx=min]', '20');
+  await page.fill('[data-tx=max]', '30');
+  eq('bank: bedragfilter', await page.locator('.txrow').count(), 1);
+  await page.click('.txfilters ~ p [data-act=tx-reset], [data-act=tx-reset]');
+  eq('bank: filters wissen', await page.locator('.txrow').count(), 5);
+
+  // 1. link to an existing expense: the exact one is suggested
+  await page.click('.txrow:has-text("Factuur 55") [data-act=tx-open]');
+  check('koppelen: venster open', (await page.locator('.modal').innerText()).includes('Transactie koppelen'));
+  const sugg = flat(await page.locator('.modal .suggest').innerText());
+  check('koppelen: uitgave met precies dit bedrag wordt voorgesteld', sugg.includes('Hosting BV'), sugg);
+  await page.click('.modal .suggest [data-act=tx-link-exp]');
+  await page.waitForTimeout(80);
+  eq('koppelen: venster dicht', await page.locator('.modal').count(), 0);
+  check('koppelen: regel staat als gekoppeld', flat(await page.locator('.txrow:has-text("Factuur 55")').innerText()).includes('Gekoppeld'));
+  let data = await stored(page);
+  eq('koppelen: geen nieuwe uitgave gemaakt', data.entries.filter((e) => e.type === 'exp').length, 2);
+  eq('koppelen: geen tweede keer te koppelen', (await page.locator('.txrow:has-text("Factuur 55") button').innerText()).trim(), 'Wijzig');
+
+  // 2. a new expense from the bank amount
+  await page.click('.txrow:has-text("Kantoorspullen") [data-act=tx-open]');
+  await page.click('.modal [data-act=tx-newexp]');
+  eq('koppelen: leverancier ingevuld vanuit de bank', await page.locator('.modal form[data-form=txexp] [name=party]').inputValue(), 'Testwinkel');
+  await page.fill('.modal form[data-form=txexp] [name=desc]', 'Printpapier');
+  await page.selectOption('.modal form[data-form=txexp] [name=cat]', { index: 1 });
+  await page.click('.modal form[data-form=txexp] button[type=submit]');
+  await page.waitForTimeout(100);
+  data = await stored(page);
+  const made = data.entries.find((e) => e.party === 'Testwinkel');
+  check('koppelen: nieuwe uitgave heeft het bedrag van de bank', made?.amount === 1234 && made.date === '2026-11-05' && made.src === 'bank:2:exp', JSON.stringify(made));
+  check('koppelen: regel verwijst naar de uitgave', data.bankLines.find((l) => l.id === 'l2').entryIds[0] === made.id);
+
+  // 3. money in: sales, with the difference shown; nothing becomes revenue by itself
+  await page.click('.txrow:has-text("Uitbetaling") [data-act=tx-open]');
+  check('koppelen: bijschrijving heeft Verkoop en Overig', flat(await page.locator('.modal [role=tablist]').innerText()) === 'Verkoop Overig');
+  await page.check('.modal input[data-tx-sale="s1"]');
+  await page.check('.modal input[data-tx-sale="s2"]');
+  check('koppelen: verschil is nul bij 40 + 60', flat(await page.locator('.modal .sums').innerText()).includes('Verschil € 0,00'), flat(await page.locator('.modal .sums').innerText()));
+  await page.click('.modal [data-act=tx-link-sales]');
+  await page.waitForTimeout(100);
+  data = await stored(page);
+  eq('koppelen: omzet niet door de bank gemaakt', data.entries.filter((e) => e.type === 'inc').length, 2);
+  check('koppelen: verkopen staan als betaald', data.entries.filter((e) => e.type === 'inc').every((e) => e.status === 'paid' && e.paidDate === '2026-11-06'));
+
+  // 4. overig needs a reason
+  await page.click('.txrow:has-text("Opname") [data-act=tx-open]');
+  await page.click('.modal [data-act=tx-tab][data-t=other]');
+  await page.click('.modal form[data-form=txother] button[type=submit]');
+  check('koppelen: overig zonder reden geeft een melding', (await page.locator('.modal form[data-form=txother] .err:not([hidden])').innerText()).includes('waarom'));
+  await page.fill('.modal form[data-form=txother] [name=note]', 'Overboeking tussen eigen rekeningen');
+  await page.click('.modal form[data-form=txother] button[type=submit]');
+  await page.waitForTimeout(100);
+  check('koppelen: overig met reden bewaard', flat(await page.locator('.txrow:has-text("Opname")').innerText()).includes('Overboeking tussen eigen rekeningen'));
+
+  // 5. private, then undo: the private booking disappears again
+  await page.click('.txrow:has-text("Storting") [data-act=tx-open]');
+  await page.click('.modal [data-act=tx-kind][data-k=private]');
+  await page.click('.modal form[data-form=txprivate] button[type=submit]');
+  await page.waitForTimeout(100);
+  data = await stored(page);
+  check('privé: privé-storting geboekt', data.entries.some((e) => e.type === 'prv' && e.dir === 'in' && e.amount === 1500));
+  await page.click('.txrow:has-text("Storting") [data-act=tx-open]');
+  await page.click('.modal [data-act=tx-unlink]');
+  await page.waitForTimeout(100);
+  data = await stored(page);
+  check('privé: ongedaan maken verwijdert de privé-boeking', !data.entries.some((e) => e.type === 'prv') && data.bankLines.find((l) => l.id === 'l5').status === 'open');
+
+  // deleting a linked expense frees its bank line
+  await go(page, 'uitgaven');
+  await page.click('#view tbody tr:has-text("Testwinkel") [data-act=del]');
+  await page.click('#view tbody [data-act=del-yes]');
+  await page.waitForTimeout(100);
+  data = await stored(page);
+  check('uitgave verwijderen maakt de bankregel weer vrij', data.bankLines.find((l) => l.id === 'l2').status === 'open' && data.bankLines.find((l) => l.id === 'l2').entryIds.length === 0);
+
+  // Escape closes the window; a backup keeps the links
+  await go(page, 'bank');
+  await page.click('.txrow:has-text("Kantoorspullen") [data-act=tx-open]');
+  await page.keyboard.press('Escape');
+  eq('koppelen: Escape sluit het venster', await page.locator('.modal').count(), 0);
+  await context.close();
+}
+
+// --- 5f. Telefoon: tabbalk met Bank, geen bovenmenu ----------------------------------------------
+{
+  const { context, page } = await open({ viewport: { width: 390, height: 844 } });
+  await page.check('input[name=kor][value=yes]');
+  await submit(page, 'welcome');
+  eq('telefoon: hoofdmenu bovenaan verborgen', await page.locator('#nav').isVisible(), false);
+  const tabs = flat(await page.locator('#tabbar').innerText());
+  check('telefoon: tabbalk heeft Dashboard, Verkopen, Kosten en Bank', ['Dashboard', 'Verkopen', 'Kosten', 'Bank', 'Meer'].every((t) => tabs.includes(t)), tabs);
+  await page.click('#tabbar a[href="#bank"]');
+  await page.waitForTimeout(80);
+  check('telefoon: Bank opent', (await page.locator('#view h1').innerText()).includes('Bank'));
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check('telefoon: bank zonder horizontaal scrollen', overflow <= 1, String(overflow));
+  await go(page, 'overzicht');
+  const overflow2 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check('telefoon: dashboard zonder horizontaal scrollen', overflow2 <= 1, String(overflow2));
+  await context.close();
+}
+
+// --- 6. Whole-app sanity ------------------------------------------------------------------------
+eq('geen scriptfouten in de browser', pageErrors.join(' | '), '');
+
+await browser.close();
+appServer.close();
+console.log(`${passed} controles geslaagd, ${failures.length} mislukt`);
+if (failures.length) {
+  for (const f of failures) console.error(`  ✗ ${f}`);
+  process.exit(1);
+}
