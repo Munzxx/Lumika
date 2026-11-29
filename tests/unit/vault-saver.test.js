@@ -41,8 +41,6 @@ async function setup() {
   return { storage, vault, timers, saver, phases };
 }
 
-const settle = () => new Promise((resolve) => setImmediate(resolve));
-
 describe('background saver', () => {
   test('changes wait for the delay, then one save carries all of them', async () => {
     const { storage, vault, timers, saver } = await setup();
@@ -148,7 +146,7 @@ describe('background saver', () => {
     assert.equal([...timers.pending.values()][0].ms, 10_000);
     vault.save = original;
     await timers.fire();
-    await settle();
+    await saver.flush(); // waits for the save that the timer started; the real encryption takes longer on a slow machine
     assert.equal(saver.state.phase, 'idle');
     assert.deepEqual((await new VaultStore(storage).open({ password: PASSWORD })).data, { n: 1 });
   });
