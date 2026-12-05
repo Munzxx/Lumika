@@ -8,7 +8,7 @@ Lumika is a client-side app: vanilla JavaScript (ES modules) bundled by esbuild 
 src/js
   constants.js        shared constants (limits, VAT rates, storage keys, version)
   core/               pure helpers without app knowledge: money, dates, escape, ids, clock, format
-  domain/             bookkeeping rules, pure functions of the data: vat, ledger, recurring, numbering, csv, export
+  domain/             bookkeeping rules, pure functions of the data: vat, ledger, reports, recurring, numbering, csv, export
   store/              data shape, validation, migration, persistence, backup
   modules/            sector modules (uren, webshop, verhuur, transport) and their registry
   ui/                 state, rendering, views, forms, events, actions
@@ -29,7 +29,7 @@ Dependencies point downwards only: `ui` may use everything, `modules` use `core`
 
 ## Data and storage
 
-`store/schema.js` defines schema version 6 and is the only place that knows its shape:
+`store/schema.js` defines schema version 7 and is the only place that knows its shape:
 
 ```
 { schemaVersion, setup, demo,
@@ -37,14 +37,17 @@ Dependencies point downwards only: `ui` may use everything, `modules` use `core`
   contacts[], entries[]      // 'inc' sales, 'exp' expenses, 'prv' private deposits/withdrawals (never in revenue, costs, profit or vat)
   recurring[],
   receipts[],                  // facts about a receipt (date, amount, party, entryId); the photo itself is in IndexedDB under the receipt id
+  vatPayments[],               // { id, date, amount (cents; positive = paid to the tax office, negative = refund), note }
+  opening: { date, bank, fixedAssets, otherReceivables, vat (signed, + = to pay), debts },  // opening balance for the balance sheet; empty date = none
   deleted[],                   // { id, at } of records that were deleted, kept for a year so two devices can later be merged
   bankLines[], importRules[],  // bank lines (date, amount, name, text, status open|linked|other|private, note, entryIds; never an IBAN) and recognition rules
   moduleData: { <moduleId>: <slice owned by the module> } }
 ```
 
-- `parseData(raw)` migrates (v1 to v3 to v4 to v5 to v6), validates every field with the strict readers in `store/readers.js` and returns clean data, or throws a `DataError` with a path and reason. Everything from localStorage or a backup file goes through it.
+- `parseData(raw)` migrates (v1, v2 ... v6 each step to the next), validates every field with the strict readers in `store/readers.js` and returns clean data, or throws a `DataError` with a path and reason. Everything from localStorage or a backup file goes through it.
 - The **schema version is separate from the app version**. Change it only when a stored field changes type or meaning, and add a migration in `schema.js` plus a unit test with a fixture of the old format.
 - Storage keys: `lumika.data` (current), `lumika.v1` (read once for migration, never deleted), `lumika.corrupt` and `lumika.corrupt.<timestamp>` (unreadable text kept as a safety copy, never overwritten).
+- Schema 7 adds `opening` and `vatPayments` (see Reports). Older data gets an empty opening balance and no payments; nothing else changes.
 - Backup file: `{ app: 'lumika', format: 1, schemaVersion, appVersion, exportedAt, data }`. Version 1 backups (`v: 1`) are migrated on restore.
 - Schema 6: contacts, entries, recurring bookings, bank lines, import rules and receipts may carry `updatedAt`, and `deleted` lists removed ids. They are not set by the code that changes data: `store/changes.js` compares the data with the snapshot of the last save and stamps what changed (a record without `updatedAt` counts as oldest). Module lists are tracked through `mod.collections`; a module validator that drops unknown fields also drops `updatedAt` (to be fixed with the merge in 6.1).
 - Where the data lives is the store's **mode**: `vault` (the encrypted file; `store.save()` hands the data to the background saver and nothing is written to the browser), `browser` (localStorage, unencrypted, only for people who chose *Voorlopig zo doorgaan*) and `memory` (the example data; nothing is saved). `store.configure({ storage, sink })` sets it once at start-up.
@@ -91,9 +94,19 @@ Form handlers return `{ error }`, `{ message }` or `{ confirm: { message, apply 
 
 ## UI
 
+### Reports (7.0)
+
+`domain/reports.js` holds the pure rules; `ui/views/reports.js` the pages (`#resultaat`, `#balans`, `#beginbalans`, menu group "Rapporten"). `profitAndLoss(data, from, to, {kor, extraCosts})` gives turnover, costs per category (module extra costs such as webshop fees included) and profit for any date range; for a whole year it equals `calcYear` (a test guards this). `periodsOf(year, 'month'|'quarter'|'year')` makes the columns.
+
+The balance sheet (`balanceAt(data, date, options)`) is derived from the bookings, not from a double-entry ledger. Cash = opening bank + paid sales in (on `paidOn`, never before the sale date) − expenses out (an expense counts as paid on its date) − platform fees (module extra costs) + private deposits − private withdrawals − btw payments. Debtors = sales not paid on that date, including btw. Btw = opening btw + btw on sales − deductible btw − payments (a negative result is a receivable). Equity at the opening date is what is left after the other items, so the opening balance always balances; after that it moves with the result, private deposits and withdrawals (the private share of a part-business expense counts as a withdrawal). Only bookings after `opening.date` count; invoices open on that date are derived as debtors, so they are not entered in the opening balance. Fixed assets and debts stay as entered (no depreciation or repayments). `assets.total === liabilities.total` always holds (unit tests over many situations); `bankControl` separately compares the cash with the opening balance plus the imported bank lines, and a difference means unprocessed lines or bookings without a bank line.
+
+Report pages show one column per period on a wide screen and one period at a time on a phone (CSS hides the other `data-c` columns; `state.report.sel` is the chosen period); groups collapse with `rep-toggle`.
+
+The dashboard groups its widgets (`GROUPS` in `widgets.js`: Nu, Geld en belasting, Bank en bonnen, Details, Modules); every widget names its `group`. Open/closed per group is a per-browser preference next to the hidden widgets in `store/dashboard-prefs.js`.
+
 The top bar (`ui/views/topbar.js`) holds the main menu with drop-down groups (`<details class="dd">`, closed by a click outside or Escape), the company name, the bell (the same list as the dashboard's attention widget, `ui/views/attention.js`) and Settings. The dashboard (`ui/views/dashboard.js`) renders the widgets of `ui/views/widgets.js`; which ones are switched off is a per-browser preference in `store/dashboard-prefs.js` (not part of the data or a backup).
 
-`ui/context.js` builds one context object per render (`data`, `state`, `year`, `years`, `today`, `kor`, `calc`). Views return HTML strings; **every user-supplied value goes through `esc()`**. Events are delegated from one place (`ui/events.js`): `data-act` for buttons, `data-form` for forms, `data-yr` for the year selector. Routes are hash routes and stay Dutch (`#overzicht` is the dashboard, `#verkoop` the sales page, `#uitgaven`, `#bonnen`, `#terugkerend`, `#prive`, `#contacten`, `#bank`, `#import`, `#uren`, `#verhuur`, `#transport`, `#instellingen`). "Today" always comes from `core/clock.js`, so tests can fix the date.
+`ui/context.js` builds one context object per render (`data`, `state`, `year`, `years`, `today`, `kor`, `calc`). Views return HTML strings; **every user-supplied value goes through `esc()`**. Events are delegated from one place (`ui/events.js`): `data-act` for buttons, `data-form` for forms, `data-yr` for the year selector. Routes are hash routes and stay Dutch (`#overzicht` is the dashboard, `#verkoop` the sales page, `#uitgaven`, `#bonnen`, `#terugkerend`, `#prive`, `#contacten`, `#bank`, `#import`, `#resultaat`, `#balans`, `#beginbalans`, `#uren`, `#verhuur`, `#transport`, `#instellingen`). "Today" always comes from `core/clock.js`, so tests can fix the date.
 
 ## Vault
 

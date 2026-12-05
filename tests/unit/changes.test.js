@@ -105,7 +105,7 @@ describe('schema 6', () => {
     const v5 = { ...sample(), schemaVersion: 5 };
     delete v5.deleted;
     const migrated = migrate(v5);
-    assert.equal(migrated.schemaVersion, 6);
+    assert.equal(migrated.schemaVersion, 7);
     assert.deepEqual(migrated.deleted, []);
     const parsed = parseData(v5);
     assert.equal(parsed.entries[0].updatedAt, undefined);

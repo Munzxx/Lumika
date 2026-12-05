@@ -16,7 +16,7 @@ describe('backup', () => {
   test('the file says what it is', () => {
     const file = JSON.parse(buildBackup(sample(), new Date('2026-11-08T10:00:00Z')));
     assert.equal(file.app, 'lumika');
-    assert.equal(file.schemaVersion, 6);
+    assert.equal(file.schemaVersion, 7);
     assert.equal(file.exportedAt, '2026-11-08T10:00:00.000Z');
     assert.ok(file.appVersion);
   });

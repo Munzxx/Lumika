@@ -236,7 +236,40 @@ function submitPrivate(form, ctx) {
   return { message: previous ? 'Privé-boeking gewijzigd' : 'Privé-boeking toegevoegd' };
 }
 
+function submitOpening(form, ctx) {
+  const date = form.get('date');
+  const read = (name, { negative = false } = {}) => {
+    const raw = form.get(name);
+    if (raw === '') return 0;
+    const cents = parseMoney(raw);
+    if (Number.isNaN(cents) || (!negative && cents < 0)) return Number.NaN;
+    return cents;
+  };
+  const values = { bank: read('bank', { negative: true }), fixedAssets: read('fixedAssets'), otherReceivables: read('otherReceivables'), vat: read('vat'), debts: read('debts') };
+  const bad = Object.entries(values).find(([, v]) => Number.isNaN(v));
+  if (bad) return { error: 'Vul bedragen in zoals 1.250,00. Alleen het banksaldo mag negatief zijn.' };
+  if (date !== '' && !isValidIso(date)) return { error: 'Kies een geldige datum.' };
+  const anything = Object.values(values).some((v) => v !== 0);
+  if (date === '' && anything) return { error: 'Kies de datum waarop deze bedragen gelden.' };
+  ctx.data.opening = { date, ...values, vat: form.get('vatKind') === 'receive' ? -values.vat : values.vat };
+  return { message: 'Beginbalans opgeslagen' };
+}
+
+function submitVatPayment(form, ctx) {
+  const { data } = ctx;
+  const date = form.get('date');
+  const amount = parseMoney(form.get('amount'));
+  if (!isValidIso(date)) return { error: 'Kies een datum.' };
+  if (Number.isNaN(amount) || amount <= 0) return { error: 'Vul een bedrag in dat groter is dan nul, bijvoorbeeld 480,00.' };
+  const old = findById(data.vatPayments, ctx.state.edit ?? '');
+  const entry = { id: old?.id ?? newId(), date, amount: form.get('kind') === 'refund' ? -amount : amount, note: form.get('note') };
+  upsert(data.vatPayments, old, entry);
+  return { message: old ? 'Btw-betaling gewijzigd' : 'Btw-betaling toegevoegd' };
+}
+
 const CORE_HANDLERS = {
+  opening: submitOpening,
+  vatpay: submitVatPayment,
   welcome: submitWelcome,
   settings: submitSettings,
   inc: submitSale,

@@ -9,8 +9,9 @@ import { formatNumber } from '../../core/format.js';
 import { formatMoney, formatMoneyWhole, percentOf, sumOf } from '../../core/money.js';
 import { saleGross } from '../../domain/bank-lines.js';
 import { grossOf, isOverdue, openInvoices, quarterPayable } from '../../domain/ledger.js';
+import { balanceAt, profitAndLoss, periodsOf } from '../../domain/reports.js';
 import { expenseAmounts } from '../../domain/vat.js';
-import { enabledModules, isModuleOn } from '../../modules/registry.js';
+import { enabledModules, extraCostsOf, isModuleOn } from '../../modules/registry.js';
 import { chartSvg } from '../components/chart.js';
 import { attentionItems, attentionList } from './attention.js';
 
@@ -175,10 +176,41 @@ function categoriesWidget(ctx) {
   return card('categories', 'Kosten per soort', body);
 }
 
+/** A compact result tile: the year's result, the running quarter and (with an opening balance) the equity. */
+function resultWidget(ctx) {
+  const { calc, data } = ctx;
+  const options = { kor: ctx.kor, extraCosts: (entry) => extraCostsOf(data, entry) };
+  const month = Number(ctx.today.slice(5, 7)) - 1;
+  const quarter = calc.year === yearOf(ctx.today) ? periodsOf(calc.year, 'quarter')[Math.floor(month / 3)] : null;
+  const quarterResult = quarter ? profitAndLoss(data, quarter.from, quarter.to, options).profit : null;
+  const end = calc.year === yearOf(ctx.today) ? ctx.today : `${calc.year}-12-31`;
+  const balance = data.opening.date ? balanceAt(data, end, options) : null;
+  const equity = balance && !balance.beforeOpening ? balance.liabilities.equity.total : null;
+  const stats = [
+    stat(`Resultaat ${calc.year}`, `<span class="${calc.profit < 0 ? 'neg' : ''}">${formatMoney(calc.profit)}</span>`, `omzet ${formatMoney(calc.turnover)}, kosten ${formatMoney(calc.costs)}`),
+    quarterResult === null ? '' : stat('Dit kwartaal', `<span class="${quarterResult < 0 ? 'neg' : ''}">${formatMoney(quarterResult)}</span>`),
+    equity === null ? '' : stat('Eigen vermogen', formatMoney(equity), balance ? `per ${formatDate(end)}` : ''),
+  ].join('');
+  return card('result', 'Resultaat', `<div class="wstats">${stats}</div><div class="btnrow">${to('resultaat', 'Winst en verlies')}${to('balans', 'Balans')}</div>`);
+}
+
+/**
+ * The groups of the dashboard, in order. `open` is whether the group starts open (a person's own choice wins).
+ * A widget belongs to the group named in its `group`.
+ */
+export const GROUPS = [
+  { id: 'now', title: 'Nu', open: true },
+  { id: 'money', title: 'Geld en belasting', open: true },
+  { id: 'bank', title: 'Bank en bonnen', open: true },
+  { id: 'details', title: 'Details', open: false },
+  { id: 'modules', title: 'Modules', open: true },
+];
+
 /** In the order they appear on the page. `render` returns '' for nothing to show. */
 export const WIDGETS = [
   {
     id: 'profile',
+    group: 'now',
     title: 'Bedrijfsprofiel',
     render: (ctx) => {
       const gaps = profileGaps(ctx.data.company);
@@ -186,26 +218,27 @@ export const WIDGETS = [
       return card('profile', 'Bedrijfsprofiel', `<p>Je bedrijfsprofiel is nog niet compleet. Vul ${gaps.join(', ').replace(/, ([^,]*)$/, ' en $1')} in.</p><div class="btnrow"><a class="btn" href="#instellingen">Profiel aanvullen</a></div>`, { wide: true });
     },
   },
-  { id: 'summary', title: 'Kerncijfers', render: summaryWidget },
-  { id: 'attention', title: 'Aandachtspunten', render: (ctx) => card('attention', 'Aandachtspunten', attentionList(attentionItems(ctx)), { wide: true }) },
-  { id: 'tax', title: 'KOR-grens of btw per kwartaal', render: (ctx) => (ctx.kor ? korWidget(ctx) : vatWidget(ctx)) },
-  { id: 'quarters', title: 'Omzet en onkosten per kwartaal', render: quartersWidget },
-  { id: 'costs', title: 'Kosten overzicht', render: costsWidget },
-  { id: 'sales', title: 'Verkopen overzicht', render: salesWidget },
-  { id: 'unpaid', title: 'Nog niet betaald', render: unpaidWidget },
-  { id: 'bankopen', title: 'Te koppelen (bank en bonnen)', render: bankWidget },
-  { id: 'payments', title: 'Vorige betalingen', render: paymentsWidget },
-  { id: 'hours', title: 'Uren overzicht', needs: 'uren', render: hoursWidget },
-  { id: 'trips', title: 'Ritten overzicht', needs: 'transport', render: tripsWidget },
-  { id: 'chart', title: 'Omzet en kosten per maand', render: chartWidget },
-  { id: 'categories', title: 'Kosten per soort', render: categoriesWidget },
+  { id: 'summary', group: 'now', title: 'Kerncijfers', render: summaryWidget },
+  { id: 'attention', group: 'now', title: 'Aandachtspunten', render: (ctx) => card('attention', 'Aandachtspunten', attentionList(attentionItems(ctx)), { wide: true }) },
+  { id: 'result', group: 'now', title: 'Resultaat', render: resultWidget },
+  { id: 'tax', group: 'money', title: 'KOR-grens of btw per kwartaal', render: (ctx) => (ctx.kor ? korWidget(ctx) : vatWidget(ctx)) },
+  { id: 'quarters', group: 'money', title: 'Omzet en onkosten per kwartaal', render: quartersWidget },
+  { id: 'costs', group: 'details', title: 'Kosten overzicht', render: costsWidget },
+  { id: 'sales', group: 'details', title: 'Verkopen overzicht', render: salesWidget },
+  { id: 'unpaid', group: 'money', title: 'Nog niet betaald', render: unpaidWidget },
+  { id: 'bankopen', group: 'bank', title: 'Te koppelen (bank en bonnen)', render: bankWidget },
+  { id: 'payments', group: 'bank', title: 'Vorige betalingen', render: paymentsWidget },
+  { id: 'hours', group: 'modules', title: 'Uren overzicht', needs: 'uren', render: hoursWidget },
+  { id: 'trips', group: 'modules', title: 'Ritten overzicht', needs: 'transport', render: tripsWidget },
+  { id: 'chart', group: 'details', title: 'Omzet en kosten per maand', render: chartWidget },
+  { id: 'categories', group: 'details', title: 'Kosten per soort', render: categoriesWidget },
 ];
 
 /** Widgets a module brings itself (webshop and rental overviews). They are listed after the standard ones. */
 export function moduleWidgets(data) {
   return enabledModules(data)
     .filter((m) => m.widget)
-    .map((m) => ({ id: `mod:${m.id}`, title: m.label, render: (ctx) => m.widget(ctx) }));
+    .map((m) => ({ id: `mod:${m.id}`, group: 'modules', title: m.label, render: (ctx) => m.widget(ctx) }));
 }
 
 /** All widgets that apply to this business, in order. */

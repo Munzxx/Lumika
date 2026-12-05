@@ -24,6 +24,7 @@ export const state = {
   importer: null, // import page: files read so far, the person's choices (see views/import.js); lives in memory only
   widgetsOpen: false, // dashboard: the panel to choose widgets is open
   tx: { q: '', period: 'all', from: '', to: '', status: 'all', min: '', max: '', limit: 100, modal: null }, // bank page: filters and the open link window
+  report: { kind: 'month', sel: -1, closed: new Set(['equity']) }, // reports: period kind, chosen period on a phone (-1 = automatic), collapsed groups
   toastTimer: 0,
 };
 

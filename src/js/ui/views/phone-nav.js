@@ -10,8 +10,8 @@ const TABS = [
   ['uitgaven', 'Kosten', '<path d="M4 7h16v12H4z"/><path d="M4 7l2-3h12l2 3M9 12h6"/>'],
   ['bank', 'Bank', '<path d="M3 9l9-5 9 5M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/>'],
 ];
-const MORE_ROUTES = ['import', 'bonnen', 'terugkerend', 'prive', 'contacten', 'instellingen'];
-const LABELS = { import: 'Importeren', bonnen: 'Bonnen', terugkerend: 'Terugkerend', prive: 'Privé', contacten: 'Contacten', instellingen: 'Instellingen' };
+const MORE_ROUTES = ['resultaat', 'balans', 'beginbalans', 'import', 'bonnen', 'terugkerend', 'prive', 'contacten', 'instellingen'];
+const LABELS = { resultaat: 'Winst en verlies', balans: 'Balans', beginbalans: 'Beginbalans en btw', import: 'Importeren', bonnen: 'Bonnen', terugkerend: 'Terugkerend', prive: 'Privé', contacten: 'Contacten', instellingen: 'Instellingen' };
 
 const icon = (paths) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 

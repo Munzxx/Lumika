@@ -3,6 +3,7 @@
 import { MAX_CENTS } from '../constants.js';
 
 const EUR = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' });
+const PLAIN = new Intl.NumberFormat('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const EUR_WHOLE = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
 
 /** Rounds half away from zero, so a credit of -2.5 rounds like a sale of 2.5. */
@@ -52,6 +53,11 @@ export function parseMoney(input) {
 
 export function formatMoney(cents) {
   return EUR.format(cents / 100 + 0);
+}
+
+/** Cents as a plain number with two decimals and no currency sign, for report tables ('1.234,56'). */
+export function formatPlain(cents) {
+  return PLAIN.format(cents / 100 + 0);
 }
 
 export function formatMoneyWhole(cents) {

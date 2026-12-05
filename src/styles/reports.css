@@ -1,0 +1,36 @@
+/* Rapporten: winst en verlies en balans. Breed scherm: een kolom per periode. Telefoon: een periode tegelijk, als lijst. */
+.repbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+/* de knoppenbalk .seg staat in components.css */
+.repbar .seg button{min-height:40px}
+.repsel{display:none}
+.repnow{display:none;margin:0;font-family:var(--display);font-weight:600;font-size:1.1rem}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+table.rep{width:100%;border-collapse:collapse}
+table.rep th[scope=row]{text-align:left;font-weight:400;font-size:inherit;letter-spacing:normal;text-transform:none;color:var(--ink);padding:9px 12px;position:sticky;left:0;background:var(--surface);min-width:210px}
+table.rep thead th{padding:9px 12px;white-space:nowrap}
+table.rep td{padding:9px 12px;white-space:nowrap}
+table.rep tr.strong th,table.rep tr.strong td{font-weight:600;background:var(--wash)}
+table.rep tr.strong th[scope=row]{background:var(--wash)}
+table.rep tr.sub th[scope=row]{padding-left:34px;color:var(--ink-2)}
+table.rep tr.net th[scope=row]{color:var(--ink)}
+table.rep tr.sub td{color:var(--ink-2)}
+table.rep tr.net th,table.rep tr.net td{font-weight:700;border-top:2px solid var(--ink);background:var(--surface)}
+table.rep td.neg{color:var(--bad)}
+.gtoggle{display:inline-flex;align-items:center;gap:8px;font:inherit;font-weight:inherit;color:inherit;background:none;border:0;padding:0;min-height:32px;cursor:pointer;text-align:left}
+.chev{display:inline-flex;transform:rotate(-90deg);transition:transform .15s}
+.chev.open{transform:none}
+@media (max-width:760px){
+  .repsel{display:inline-flex;flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px}
+  .repsel button{flex:none}
+  .repnow{display:block}
+  table.rep [data-c]{display:none}
+  .rep[data-sel="0"] [data-c="0"],.rep[data-sel="1"] [data-c="1"],.rep[data-sel="2"] [data-c="2"],.rep[data-sel="3"] [data-c="3"],.rep[data-sel="4"] [data-c="4"],.rep[data-sel="5"] [data-c="5"],.rep[data-sel="6"] [data-c="6"],.rep[data-sel="7"] [data-c="7"],.rep[data-sel="8"] [data-c="8"],.rep[data-sel="9"] [data-c="9"],.rep[data-sel="10"] [data-c="10"],.rep[data-sel="11"] [data-c="11"]{display:table-cell}
+  table.rep th[scope=row]{min-width:0;white-space:normal;position:static}
+  table.rep thead{display:none}
+}
+/* Dashboard: groepen die open en dicht kunnen */
+.dgroup{display:flex;flex-direction:column;gap:12px}
+.dghead{display:flex;align-items:center;gap:10px;width:100%;font:inherit;background:none;border:0;border-bottom:1px solid var(--line);padding:6px 0 8px;color:var(--ink);cursor:pointer;text-align:left;min-height:44px}
+.dghead h2{margin:0;font-size:1.15rem}
+.dghead .sub{color:var(--ink-2);font-size:.85rem;margin-left:auto}
+.dgroup[data-open="false"]>.dgbody{display:none}

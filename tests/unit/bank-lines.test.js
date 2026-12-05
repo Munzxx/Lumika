@@ -179,7 +179,7 @@ describe('schema 5: migration and validation', () => {
       old({ id: 'b5', key: 'bank:k5', status: 'booked' }), // its expense was deleted
     ], entries));
     assert.deepEqual(data.bankLines.map((l) => [l.status, l.entryIds]), [['other', []], ['linked', ['e1']], ['private', ['p1']], ['other', []], ['open', []]]);
-    assert.equal(data.schemaVersion, 6);
+    assert.equal(data.schemaVersion, 7);
     assert.equal(data.bankLines[0].name, '');
   });
   test('the links are checked', () => {
@@ -194,5 +194,5 @@ describe('schema 5: migration and validation', () => {
     bad([line({ status: 'linked', amount: 500, entryIds: ['e1'] })]); // money in cannot point at an expense
     bad([line({ status: 'private', entryIds: ['e1'] })]);
   });
-  test('data of version 4 passes through migrate', () => assert.equal(migrate(v4([])).schemaVersion, 6));
+  test('data of version 4 passes through migrate', () => assert.equal(migrate(v4([])).schemaVersion, 7));
 });

@@ -59,7 +59,7 @@ describe('migration from version 1', () => {
     assert.equal(data.company.modules.verhuur, true);
     assert.equal(data.recurring[0].k, 2);
     assert.equal(data.recurring[0].last, '2026-02-10');
-    assert.equal(data.schemaVersion, 6);
+    assert.equal(data.schemaVersion, 7);
   });
   test('an unknown entry type is refused instead of dropped', () => {
     const raw = v1();
@@ -75,7 +75,7 @@ describe('versions', () => {
   });
   test('default data is valid', () => assert.deepEqual(parseData(defaultData()), defaultData()));
   test('data from a newer version is refused with a clear message', () => {
-    assert.throws(() => migrate({ schemaVersion: 7 }), /nieuwere versie/);
+    assert.throws(() => migrate({ schemaVersion: 8 }), /nieuwere versie/);
   });
   test('data without a version is refused', () => assert.throws(() => migrate({ entries: [] }), DataError));
   test('non-objects are refused', () => {
@@ -170,7 +170,7 @@ describe('schema 3: private bookings, bank lines, import rules', () => {
 
   test('version 2 data is migrated without losing anything', () => {
     const data = parseData(v2());
-    assert.equal(data.schemaVersion, 6);
+    assert.equal(data.schemaVersion, 7);
     assert.equal(data.entries.length, 2);
     assert.deepEqual(data.bankLines, []);
     assert.deepEqual(data.importRules, []);
@@ -216,7 +216,7 @@ describe('schema 4: receipts', () => {
     const old = v3({ entries: [exp()], bankLines: [{ id: 'b1', key: 'bank:x:1', date: '2026-11-07', amount: -1, desc: 'x', status: 'neutral', note: '' }] });
     delete old.receipts;
     const data = parseData(old);
-    assert.equal(data.schemaVersion, 6);
+    assert.equal(data.schemaVersion, 7);
     assert.equal(data.entries.length, 1);
     assert.equal(data.bankLines.length, 1);
     assert.deepEqual(data.receipts, []);

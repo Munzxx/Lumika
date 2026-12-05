@@ -1,5 +1,25 @@
 # Wijzigingen
 
+## 7.0.0 (2026-12-05)
+
+Nieuw: **winst- en verliesrekening en balans**, in elke variant van Lumika, en een **overzichtelijker dashboard**.
+
+### Nieuw
+
+- **Rapporten** (nieuw menu *Rapporten*; op de telefoon onder *Meer*):
+  - **Winst en verlies**: omzet, kosten per soort en resultaat, alle bedragen exclusief btw. Kies maand, kwartaal of jaar; bij maand en kwartaal staat er een totaalkolom bij. Kosten klap je in en uit. Kosten van modules (zoals transactiekosten van een webshop) tellen automatisch mee.
+  - **Balans**: activa (liquide middelen, debiteuren, te vorderen btw, vaste activa, overige vorderingen) en passiva (eigen vermogen, te betalen btw, leningen en schulden) aan het einde van elke periode. Het eigen vermogen klapt open in vermogen bij de start, resultaat, privé-stortingen en privé-opnamen. Is je beginbalans nog leeg, dan zegt de pagina dat en rekent hij vanaf je eerste boeking. Een **bankcontrole** zet je banksaldo volgens je boekingen naast je beginsaldo plus de geïmporteerde bankregels.
+  - **Beginbalans en btw**: de gegevens die niet uit je boekingen komen. Vul de startdatum in met je banksaldo, vaste activa, overige vorderingen, btw en schulden (alles mag leeg of nul zijn en later aangevuld), en leg je btw-betalingen aan de Belastingdienst vast. Openstaande facturen van vóór de startdatum tellen vanzelf als debiteuren.
+- **Telefoon**: een rapport toont één periode tegelijk als lijst, met een rij knoppen om de periode te kiezen. Op een breed scherm staan alle periodes naast elkaar.
+- **Dashboard in groepen**: *Nu* (kerncijfers, aandachtspunten, resultaat), *Geld en belasting*, *Bank en bonnen*, *Details* (standaard dicht) en *Modules*. Elke groep klap je open en dicht; je keuze wordt in deze browser onthouden. Nieuw is de compacte tegel *Resultaat* (resultaat dit jaar en dit kwartaal, eigen vermogen als je een beginbalans hebt) met links naar de rapporten. Widgets uitzetten werkt zoals voorheen.
+
+### Technisch
+
+- **Schema 7**: `opening` (beginbalans) en `vatPayments` (btw-betalingen); migratie vanuit elke oudere versie voegt ze leeg toe.
+- `domain/reports.js`: `profitAndLoss`, `profitAndLossReport`, `periodsOf`, `balanceAt`, `bankControl`. Een hele jaar komt overeen met `calcYear` (test). De balans sluit altijd; unit-tests controleren dat in veel situaties (open en betaalde facturen, factuur open op de startdatum, kosten met privé-deel, privé-stortingen en -opnamen, btw-betaling en -teruggave, webshopkosten, KOR, creditnota).
+- Bewust niet automatisch: afschrijving van vaste activa en aflossing van leningen blijven staan zoals je ze invulde; een uitgave telt als betaald op haar datum.
+- **Tests:** 25 nieuwe unit-tests (394 in totaal) en 43 nieuwe e2e-controles voor de rapporten, de beginbalans, btw-betalingen, de telefoonweergave en de dashboardgroepen.
+
 ## 6.0.0 (2026-11-29)
 
 Nieuw: **veilige opslag in de app**. Lumika bewaart je gegevens niet meer onversleuteld in de browser, maar in één versleuteld bestand op een plek die jij kiest. Zo gebruik je dezelfde boekhouding op je pc en je telefoon, en kan een ander met zijn eigen bestand en wachtwoord dezelfde app gebruiken. Er zijn geen accounts en er is geen server van Lumika; alles blijft gratis.

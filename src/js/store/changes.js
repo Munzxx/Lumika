@@ -8,7 +8,7 @@
 import { allModules } from '../modules/registry.js';
 
 export const DELETED_MAX_AGE_MS = 365 * 24 * 3600 * 1000;
-const CORE_LISTS = ['contacts', 'entries', 'recurring', 'bankLines', 'importRules', 'receipts'];
+const CORE_LISTS = ['contacts', 'entries', 'recurring', 'bankLines', 'importRules', 'receipts', 'vatPayments'];
 
 /** Every list of records in the data that has ids: the core lists and those of the modules. */
 export function recordLists(data) {

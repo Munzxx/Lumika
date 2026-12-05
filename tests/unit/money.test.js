@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { formatMoney, parseMoney, percentOf, roundHalfAway, toInputValue, vatInGross, vatOnNet } from '../../src/js/core/money.js';
+import { formatMoney, formatPlain, parseMoney, percentOf, roundHalfAway, toInputValue, vatInGross, vatOnNet } from '../../src/js/core/money.js';
 
 describe('parseMoney', () => {
   const valid = [
@@ -70,5 +70,14 @@ describe('formatting', () => {
   });
   test('toInputValue and parseMoney are inverse', () => {
     for (const cents of [0, 1, 99, 100, 123456, -5, -100000]) assert.equal(parseMoney(toInputValue(cents)), cents);
+  });
+});
+
+describe('formatPlain', () => {
+  test('two decimals, Dutch separators, no currency sign', () => {
+    assert.equal(formatPlain(123456), '1.234,56');
+    assert.equal(formatPlain(5), '0,05');
+    assert.equal(formatPlain(-250), '-2,50');
+    assert.equal(formatPlain(0), '0,00');
   });
 });

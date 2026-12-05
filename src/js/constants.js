@@ -7,7 +7,7 @@ export const APP_VERSION = typeof __APP_VERSION__ === 'undefined' ? 'dev' : __AP
  * Shape of the stored data. This is NOT the app version: bump it only when a stored field
  * changes type or meaning, and add a migration in store/schema.js.
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const STORAGE_KEY = 'lumika.data';
 export const LEGACY_STORAGE_KEY = 'lumika.v1';

@@ -12,6 +12,7 @@ import { viewExpenses } from './views/expenses.js';
 import { viewImport } from './views/import.js';
 import { viewBank } from './views/bank-page.js';
 import { viewDashboard } from './views/dashboard.js';
+import { viewBalans, viewBeginbalans, viewResultaat } from './views/reports.js';
 import { sheet, tabbar } from './views/phone-nav.js';
 import { mainMenu, topRight } from './views/topbar.js';
 import { viewPrive } from './views/prive.js';
@@ -30,6 +31,9 @@ const CORE_VIEWS = {
   prive: viewPrive,
   bank: viewBank,
   import: viewImport,
+  resultaat: viewResultaat,
+  balans: viewBalans,
+  beginbalans: viewBeginbalans,
   contacten: viewContacts,
   instellingen: viewSettings,
 };
@@ -107,4 +111,6 @@ export function render() {
   for (const form of $$('#view form[data-form=rec]')) syncRecurringKind(form);
   document.title = `Lumika${ctx.data.company.name ? ` · ${ctx.data.company.name}` : ''}`;
   if (state.edit) $('#view form.form')?.scrollIntoView?.({ block: 'center' });
+  // On a phone the period chips scroll sideways: keep the chosen one in view.
+  $('#view .repsel [aria-pressed=true]')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
 }

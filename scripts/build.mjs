@@ -13,7 +13,7 @@ const read = (path) => readFile(join(root, path), 'utf8');
 const pkg = JSON.parse(await read('package.json'));
 
 // Order matters: later files may override earlier ones.
-const STYLE_FILES = ['tokens', 'base', 'layout', 'components', 'bank', 'dashboard', 'gate'].map((name) => `src/styles/${name}.css`);
+const STYLE_FILES = ['tokens', 'base', 'layout', 'components', 'bank', 'dashboard', 'reports', 'gate'].map((name) => `src/styles/${name}.css`);
 
 // The fonts are part of the file, so no request goes to Google Fonts and the page works offline. Latin subset only,
 // which covers Dutch. All three families are licensed under the SIL Open Font License.

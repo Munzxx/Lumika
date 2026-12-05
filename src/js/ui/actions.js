@@ -18,6 +18,7 @@ import { BANK_ACTIONS } from './bank.js';
 import { IMPORT_ACTIONS } from './importer.js';
 import { buildContext } from './context.js';
 import { DASHBOARD_ACTIONS } from './dashboard.js';
+import { REPORT_ACTIONS } from './report-actions.js';
 import { TX_ACTIONS } from './transactions.js';
 import { VAULT_ACTIONS } from './vault-actions.js';
 import { forgetAllPhotos, forgetPhoto } from './photo-dom.js';
@@ -29,7 +30,7 @@ import { state } from './state.js';
 import { toast } from './toast.js';
 
 function removeItem(data, id) {
-  for (const list of [data.entries, data.recurring, data.contacts, data.importRules]) {
+  for (const list of [data.entries, data.recurring, data.contacts, data.importRules, data.vatPayments]) {
     if (removeById(list, id)) return;
   }
   for (const mod of allModules()) {
@@ -157,6 +158,7 @@ const ACTIONS = {
   ...BANK_ACTIONS,
   ...TX_ACTIONS,
   ...DASHBOARD_ACTIONS,
+  ...REPORT_ACTIONS,
   ...VAULT_ACTIONS,
   edit: (id) => {
     state.edit = id;

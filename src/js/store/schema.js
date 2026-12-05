@@ -1,4 +1,4 @@
-// The shape of stored data (schema version 6), the migrations from versions 1 to 5, and validation.
+// The shape of stored data (schema version 7), the migrations from versions 1 to 6, and validation.
 // Anything that comes from storage or from a backup file passes through parseData() before use.
 
 import {
@@ -45,9 +45,20 @@ export function defaultData() {
     bankLines: [],
     importRules: [],
     receipts: [],
+    vatPayments: [],
+    opening: defaultOpening(),
     deleted: [],
     moduleData,
   };
+}
+
+/**
+ * The opening balance: what the business owned and owed on `date`, as far as it cannot be worked out from the
+ * bookings. Everything before that date is taken as already in these figures. All amounts are cents.
+ * `vat` is signed: positive = still to pay to the tax office, negative = still to receive.
+ */
+export function defaultOpening() {
+  return { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -177,14 +188,26 @@ function migrateV5(old) {
   return { ...old, schemaVersion: 6, deleted: [] };
 }
 
+/**
+ * Version 7 adds the opening balance (`opening`) and the payments of btw to the tax office (`vatPayments`), which
+ * the balance sheet needs. A person fills them in when they want a balance sheet; empty is a valid state.
+ */
+function migrateV6(old) {
+  return { ...old, schemaVersion: 7, opening: defaultOpening(), vatPayments: [] };
+}
+
+/** Each step brings data of one version up to the next. */
+const MIGRATION_STEPS = { 2: migrateV2, 3: migrateV3, 4: migrateV4, 5: migrateV5, 6: migrateV6 };
+
 /** Brings stored data of any supported version up to the current schema, or throws. */
 export function migrate(raw) {
   if (!isPlainObject(raw)) throw new DataError('De gegevens hebben een onbekende vorm');
   if (raw.schemaVersion === SCHEMA_VERSION) return raw;
-  if (raw.schemaVersion === 2) return migrateV5(migrateV4(migrateV3(migrateV2(raw))));
-  if (raw.schemaVersion === 3) return migrateV5(migrateV4(migrateV3(raw)));
-  if (raw.schemaVersion === 4) return migrateV5(migrateV4(raw));
-  if (raw.schemaVersion === 5) return migrateV5(raw);
+  if (MIGRATION_STEPS[raw.schemaVersion]) {
+    let data = raw;
+    while (data.schemaVersion !== SCHEMA_VERSION) data = MIGRATION_STEPS[data.schemaVersion](data);
+    return data;
+  }
   if (typeof raw.schemaVersion === 'number' && raw.schemaVersion > SCHEMA_VERSION) {
     throw new DataError('Deze gegevens komen uit een nieuwere versie van Lumika. Open de nieuwste versie van de app.');
   }
@@ -316,6 +339,31 @@ function checkBankLinks(data) {
   });
 }
 
+function readOpening(raw, path) {
+  const o = object(raw ?? {}, path);
+  const money = (key, options) => (o[key] === undefined ? 0 : int(o[key], `${path}.${key}`, options));
+  return {
+    date: date(o.date, `${path}.date`, { optional: true }),
+    bank: money('bank'),
+    fixedAssets: money('fixedAssets', { min: 0 }),
+    otherReceivables: money('otherReceivables', { min: 0 }),
+    vat: money('vat'),
+    debts: money('debts', { min: 0 }),
+  };
+}
+
+function readVatPayment(raw, path) {
+  const p = object(raw, path);
+  const amount = int(p.amount, `${path}.amount`);
+  if (amount === 0) throw new DataError(`${path}.amount: bedrag ontbreekt`);
+  return {
+    id: id(p.id, `${path}.id`),
+    date: date(p.date, `${path}.date`),
+    amount,
+    note: string(p.note, `${path}.note`, MAX_TEXT.note),
+  };
+}
+
 function readImportRule(raw, path) {
   const r = object(raw, path);
   const match = string(r.match, `${path}.match`, MAX_TEXT.short);
@@ -421,6 +469,8 @@ export function parseData(raw) {
     bankLines: array(source.bankLines, 'bankLines').map((item, i) => withStamp(readBankLine(item, `bankLines[${i}]`), item, `bankLines[${i}]`)),
     importRules: array(source.importRules, 'importRules').map((item, i) => withStamp(readImportRule(item, `importRules[${i}]`), item, `importRules[${i}]`)),
     receipts: array(source.receipts, 'receipts').map((item, i) => withStamp(readReceipt(item, `receipts[${i}]`), item, `receipts[${i}]`)),
+    vatPayments: array(source.vatPayments ?? [], 'vatPayments').map((item, i) => withStamp(readVatPayment(item, `vatPayments[${i}]`), item, `vatPayments[${i}]`)),
+    opening: readOpening(source.opening, 'opening'),
     deleted: readDeleted(source.deleted),
     moduleData,
   };
@@ -430,7 +480,7 @@ export function parseData(raw) {
   });
   checkBankLinks(data);
   const moduleLists = allModules().flatMap((mod) => (mod.collections ? mod.collections(data).map((list) => [mod.id, list]) : []));
-  assertUniqueIds([['contacts', data.contacts], ['entries', data.entries], ['recurring', data.recurring], ['bankLines', data.bankLines], ['importRules', data.importRules], ['receipts', data.receipts], ...moduleLists]);
+  assertUniqueIds([['contacts', data.contacts], ['entries', data.entries], ['recurring', data.recurring], ['bankLines', data.bankLines], ['importRules', data.importRules], ['receipts', data.receipts], ['vatPayments', data.vatPayments], ...moduleLists]);
   return data;
 }
 

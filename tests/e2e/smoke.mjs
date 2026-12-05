@@ -244,7 +244,7 @@ function sameFigures(name, actual, expected, tolerance) {
   const backupPath = join(tmp, 'backup.json');
   await download.saveAs(backupPath);
   const backup = JSON.parse(readFileSync(backupPath, 'utf8'));
-  check('back-up heeft kop en schemaversie', backup.app === 'lumika' && backup.schemaVersion === 6 && backup.format === 1);
+  check('back-up heeft kop en schemaversie', backup.app === 'lumika' && backup.schemaVersion === 7 && backup.format === 1);
   eq('back-up bevat alle boekingen', backup.data.entries.length, 4 + 23);
   const [csvDownload] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=csv]')]);
   const csvPath = join(tmp, 'export.csv');
@@ -277,7 +277,7 @@ function sameFigures(name, actual, expected, tolerance) {
   await bad.page.setInputFiles('input[data-file=restore]', legacyPath);
   await bad.page.waitForTimeout(300);
   const migrated = await stored(bad.page);
-  check('v1-back-up wordt omgezet naar centen', migrated.schemaVersion === 6 && migrated.entries[0].amount === 45050 && migrated.moduleData.uren.hours[0].hours100 === 150);
+  check('v1-back-up wordt omgezet naar centen', migrated.schemaVersion === 7 && migrated.entries[0].amount === 45050 && migrated.moduleData.uren.hours[0].hours100 === 150);
   await bad.context.close();
 
   // user text is shown as text, never run
@@ -314,7 +314,7 @@ function sameFigures(name, actual, expected, tolerance) {
   const stats = flat(await page.locator('.stats').innerText());
   check('v1-gegevens worden overgenomen', stats.includes('OMZET € 450,50') && stats.includes('KOSTEN € 8,26'), stats);
   const data = await stored(page);
-  eq('nieuwe opslag is schema 6', data.schemaVersion, 6);
+  eq('nieuwe opslag is schema 7', data.schemaVersion, 7);
   check('oude opslag blijft als vangnet staan', await page.evaluate(() => localStorage.getItem('lumika.v1') !== null));
   await context.close();
 }
@@ -826,6 +826,126 @@ function sameFigures(name, actual, expected, tolerance) {
   const overflow2 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check('telefoon: dashboard zonder horizontaal scrollen', overflow2 <= 1, String(overflow2));
   await context.close();
+}
+
+// --- 5g. Rapporten: winst en verlies, balans, beginbalans, btw-betalingen, dashboardgroepen ---------
+{
+  const sale = (id, date, amount, extra = {}) => ({ id, type: 'inc', date, party: 'Klant', desc: 'Werk', amount, vatRate: 21, number: '', status: 'open', paidDate: '', due: '', createdAt: 1, x: {}, ...extra });
+  const exp = (id, date, amount, cat) => ({ id, type: 'exp', date, party: 'Leverancier', desc: 'Kosten', amount, vatRate: 21, cat, bizPct: 100, receipt: true, createdAt: 1, x: {} });
+  const seed = {
+    schemaVersion: 7,
+    setup: true,
+    demo: false,
+    company: { name: 'Testbedrijf', kvk: '', btw: '', kor: false, payDays: 14, autoNumber: true, reservePct: 0, lastBackup: 0, modules: {} },
+    contacts: [],
+    entries: [
+      sale('s1', '2026-02-10', 1000_00, { status: 'paid', paidDate: '2026-02-20' }),
+      sale('s2', '2026-05-05', 500_00),
+      exp('e1', '2026-02-12', 121_00, 'Marketing'),
+      exp('e2', '2026-05-20', 60_50, 'Software en abonnementen'),
+      { id: 'p1', type: 'prv', date: '2026-03-01', party: '', desc: 'Storting', amount: 200_00, dir: 'in', natura: false, createdAt: 1, x: {} },
+    ],
+    recurring: [], bankLines: [], importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {},
+    opening: { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 },
+  };
+  const init = `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', ${JSON.stringify(JSON.stringify(seed))});`;
+  const cellText = async (page, rowLabel, col) => flat(await page.locator('table.rep tbody tr', { hasText: rowLabel }).first().locator(`[data-c="${col}"]`).innerText());
+
+  // wide screen
+  {
+    const { context, page } = await open({ init });
+    check('rapporten: menu heeft Rapporten', flat(await page.locator('#nav').innerText()).includes('Rapporten'));
+    await go(page, 'resultaat');
+    eq('resultaat: titel', flat(await page.locator('#view h1').innerText()), 'Winst- en verliesrekening');
+    eq('resultaat: omzet totaal', await cellText(page, 'Omzet', 't'), '1.500,00');
+    eq('resultaat: kosten totaal', await cellText(page, 'Kosten', 't'), '150,00');
+    eq('resultaat: resultaat totaal', await cellText(page, 'Resultaat', 't'), '1.350,00');
+    eq('resultaat: februari omzet', await cellText(page, 'Omzet', '1'), '1.000,00');
+    check('resultaat: kostensoorten staan eronder', (await page.locator('table.rep tbody tr.sub').count()) === 2);
+    await page.click('[data-act=rep-toggle][data-id=costs]');
+    eq('resultaat: kosten inklapbaar', await page.locator('table.rep tbody tr.sub').count(), 0);
+    await page.click('[data-act=rep-kind][data-id=quarter]');
+    eq('resultaat: kwartaal 1 omzet', await cellText(page, 'Omzet', '0'), '1.000,00');
+    eq('resultaat: kwartaal 2 resultaat', await cellText(page, 'Resultaat', '1'), '450,00');
+    await page.click('[data-act=rep-kind][data-id=year]');
+    check('resultaat: jaarweergave heeft geen totaalkolom', (await page.locator('table.rep th[data-c=t]').count()) === 0);
+
+    await go(page, 'balans');
+    check('balans: melding zonder beginbalans', flat(await page.locator('#view .banner').innerText()).includes('beginbalans is nog niet ingevuld'));
+    await page.click('[data-act=rep-kind][data-id=month]');
+    eq('balans: activa eind december', await cellText(page, 'Activa', '11'), '1.833,50');
+    eq('balans: passiva eind december', await cellText(page, 'Passiva', '11'), '1.833,50');
+    eq('balans: liquide middelen', await cellText(page, 'Liquide middelen', '11'), '1.228,50');
+    eq('balans: debiteuren', await cellText(page, 'Debiteuren', '11'), '605,00');
+    eq('balans: te betalen btw', await cellText(page, 'Te betalen btw', '11'), '283,50');
+    eq('balans: eigen vermogen', await cellText(page, 'Eigen vermogen', '11'), '1.550,00');
+
+    // beginbalans: bad input, then valid
+    await go(page, 'beginbalans');
+    await page.fill('form[data-form=opening] [name=bank]', '1000');
+    await submit(page, 'opening');
+    check('beginbalans: bedrag zonder datum geeft melding', (await page.locator('form[data-form=opening] .err').innerText()).includes('datum'));
+    await page.fill('form[data-form=opening] [name=date]', '2025-12-31');
+    await page.fill('form[data-form=opening] [name=bank]', '1.000,00');
+    await page.fill('form[data-form=opening] [name=debts]', '400');
+    await submit(page, 'opening');
+    let data = await stored(page);
+    check('beginbalans: opgeslagen in centen', data.opening.date === '2025-12-31' && data.opening.bank === 100000 && data.opening.debts === 40000, JSON.stringify(data.opening));
+    check('beginbalans: eigen vermogen bij de start getoond', flat(await page.locator('#view .sumline').first().innerText()).includes('€ 600,00'));
+
+    // btw payment
+    await page.fill('form[data-form=vatpay] [name=date]', '2026-04-30');
+    await page.fill('form[data-form=vatpay] [name=amount]', '100,00');
+    await page.fill('form[data-form=vatpay] [name=note]', 'Btw Q1 <b>x</b>');
+    await submit(page, 'vatpay');
+    data = await stored(page);
+    check('btw-betaling opgeslagen', data.vatPayments.length === 1 && data.vatPayments[0].amount === 10000);
+    check('btw-betaling: tekst wordt ge-escaped', !(await page.locator('#view table b').count()));
+    await go(page, 'balans');
+    check('balans: geen melding meer', (await page.locator('#view .banner').count()) === 0);
+    eq('balans na beginbalans: liquide middelen', await cellText(page, 'Liquide middelen', '11'), '2.128,50');
+    eq('balans: te betalen btw na betaling', await cellText(page, 'Te betalen btw', '11'), '183,50');
+    eq('balans: activa = passiva', await cellText(page, 'Activa', '11'), await cellText(page, 'Passiva', '11'));
+    await page.click('[data-act=rep-toggle][data-id=equity]');
+    eq('balans: vermogen bij de start', await cellText(page, 'Vermogen bij de start', '11'), '600,00');
+    await go(page, 'beginbalans');
+    await page.click('table [data-act=del]');
+    await page.click('table [data-act=del-yes]');
+    eq('btw-betaling verwijderd', (await stored(page)).vatPayments.length, 0);
+    await context.close();
+  }
+
+  // phone
+  {
+    const { context, page } = await open({ viewport: { width: 390, height: 844 }, init });
+    await go(page, 'resultaat');
+    eq('telefoon: resultaat toont een periode', await page.locator('table.rep tbody tr').first().locator('td:visible').count(), 1);
+    check('telefoon: periodekeuze zichtbaar', await page.locator('.repsel').isVisible());
+    await page.click('.repsel [data-act=rep-sel][data-id="1"]');
+    eq('telefoon: gekozen periode (februari) omzet', flat(await page.locator('table.rep tbody tr', { hasText: 'Omzet' }).first().locator('td:visible').innerText()), '1.000,00');
+    eq('telefoon: resultatenrekening zonder horizontaal scrollen', await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 1, true);
+    await go(page, 'balans');
+    eq('telefoon: balans toont een periode', await page.locator('table.rep tbody tr').first().locator('td:visible').count(), 1);
+    eq('telefoon: balans zonder horizontaal scrollen', await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 1, true);
+    await page.click('#tabbar [data-act=sheet-more]');
+    const more = flat(await page.locator('#sheet').innerText());
+    check('telefoon: Meer bevat de rapporten', ['Winst en verlies', 'Balans', 'Beginbalans en btw'].every((t) => more.includes(t)), more);
+    await page.click('.sheet-back', { position: { x: 5, y: 5 } });
+
+    await go(page, 'overzicht');
+    const groups = await page.locator('.dgroup .dghead').allInnerTexts();
+    eq('dashboard: groepen in volgorde', groups.map(flat).join('|'), 'Nu|Geld en belasting|Bank en bonnen|Details');
+    check('dashboard: resultaattegel met link naar het rapport', (await page.locator('[data-widget=result] a[href="#resultaat"]').count()) === 1);
+    check('dashboard: Details staat standaard dicht', !(await page.locator('.dgroup[data-group=details] .dgbody').isVisible()));
+    await page.click('.dghead[data-id=details]');
+    check('dashboard: Details gaat open', await page.locator('.dgroup[data-group=details] .dgbody').isVisible());
+    await page.click('.dghead[data-id=now]');
+    check('dashboard: Nu gaat dicht', !(await page.locator('.dgroup[data-group=now] .dgbody').isVisible()));
+    await page.reload();
+    check('dashboard: keuze blijft na verversen', !(await page.locator('.dgroup[data-group=now] .dgbody').isVisible()) && (await page.locator('.dgroup[data-group=details] .dgbody').isVisible()));
+    eq('telefoon: dashboard zonder horizontaal scrollen', await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 1, true);
+    await context.close();
+  }
 }
 
 // --- 6. Whole-app sanity ------------------------------------------------------------------------
