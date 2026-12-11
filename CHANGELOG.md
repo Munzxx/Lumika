@@ -1,5 +1,25 @@
 # Wijzigingen
 
+## 7.1.0 (2026-12-11)
+
+Verbeteringen op de rapporten van 7.0. Geen nieuw schema: de nieuwe velden zijn optioneel en oudere gegevens blijven ongewijzigd.
+
+### Nieuw
+
+- **Rapporten exporteren en afdrukken**: onder de winst- en verliesrekening en de balans staan de knoppen *Exporteer als CSV* (precies de tabel die je ziet, met de gekozen periodes, kostensoorten ingesprongen) en *Afdrukken* (alleen het rapport, alle periodes naast elkaar, zwart op wit).
+- **Btw-betaling vanuit een bankregel**: in het venster *Transactie koppelen* staat nu een tab *Btw*. Daarmee leg je een betaling aan of teruggave van de Belastingdienst vast zonder het zelf over te typen. De bankregel wordt uitgelegd als btw, het bedrag telt mee op de balans, en verwijder je de btw-betaling dan wordt de regel weer open.
+- **Betaalstatus voor uitgaven**: bij een uitgave kun je *Nog niet betaald* aanvinken. Zo'n uitgave telt wel mee in je winst en btw, maar staat op de balans als **crediteur** (uitgaven nog te betalen) en niet als geld dat al van je bank is. Met één klik markeer je hem als betaald, of koppel je de bankbetaling eraan: dan geldt de datum van de bankregel als betaaldatum. Een uitgave zonder status blijft betaald op haar eigen datum, zoals altijd. Een crediteur die al openstond op je beginbalansdatum telt Lumika zelf mee, net als debiteuren.
+
+### Technisch
+
+- `domain/reports.js`: `reportRows` (tabel als CSV-rijen) en `expensePaidOn`; `balanceAt` geeft nu ook `liabilities.payables` en de balans blijft altijd sluiten (tests met open uitgaven, een crediteur op de beginbalansdatum, deels privé-uitgaven).
+- `domain/bank-lines.js`: `markVat`, `vatPaymentOf`, `releaseVatLine`. Een btw-betaling bewaart optioneel `lineId`; uitgaven bewaren `status: 'open'` of `paidDate` alleen als ze afwijken.
+- **Tests:** 14 nieuwe unit-tests (409 in totaal) en 16 nieuwe e2e-controles (CSV-download, btw vanuit de bank, crediteuren).
+
+### Bewust nog niet
+
+- Afschrijving van vaste activa en aflossing van leningen: dat vraagt eerst een controle van de fiscale regels (afschrijvingstermijnen, restwaarde, kleinschaligheidsinvesteringsaftrek), zodat er geen cijfers worden geraden.
+
 ## 7.0.0 (2026-12-05)
 
 Nieuw: **winst- en verliesrekening en balans**, in elke variant van Lumika, en een **overzichtelijker dashboard**.

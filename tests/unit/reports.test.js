@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { calcYear } from '../../src/js/domain/ledger.js';
-import { balanceAt, bankControl, paidOn, periodsOf, profitAndLoss, profitAndLossReport } from '../../src/js/domain/reports.js';
+import { balanceAt, bankControl, paidOn, periodsOf, profitAndLoss, profitAndLossReport, reportRows } from '../../src/js/domain/reports.js';
+import { linkExpense, markOther, markVat, releaseVatLine, unlinkLine, vatPaymentOf } from '../../src/js/domain/bank-lines.js';
+import { buildCsv, csvMoney, csvText } from '../../src/js/domain/csv.js';
 import { extraCostsOf } from '../../src/js/modules/registry.js';
 import { migrate, parseData } from '../../src/js/store/schema.js';
 import { dataWith, expense, id, sale } from './helpers.js';
@@ -242,5 +244,152 @@ describe('schema 7', () => {
 
   test('ids of btw payments must be unique across the data', () => {
     assert.throws(() => parseData({ ...dataWith(), entries: [prv({ id: 'x' })], vatPayments: [{ id: 'x', date: '2026-04-30', amount: 5, note: '' }] }), Error);
+  });
+});
+
+describe('a btw payment made from a bank line', () => {
+  const bankLine = (o = {}) => ({ id: 'b1', key: 'bank:k1', date: '2026-04-30', amount: -283_50, name: 'Belastingdienst', desc: 'Btw Q1', status: 'open', note: '', entryIds: [], ...o });
+
+  test('money out becomes a payment, the line is explained, and the balance moves', () => {
+    const data = dataWith({ bankLines: [bankLine()], entries: [sale({ date: '2026-02-01', amount: 1000_00, status: 'paid', paidDate: '2026-02-05' })] });
+    assert.deepEqual(markVat(data, 'b1'), { ok: true });
+    const payment = vatPaymentOf(data, data.bankLines[0]);
+    assert.equal(payment.amount, 283_50);
+    assert.equal(payment.date, '2026-04-30');
+    assert.equal(data.bankLines[0].status, 'other');
+    assert.equal(data.bankLines[0].note, 'Btw-betaling');
+    const b = balanceAt(data, '2026-12-31', { kor: false });
+    assert.equal(b.liabilities.vatPayable, 0);
+    assert.equal(b.assets.vatReceivable, 73_50);
+    assert.equal(b.balanced, true);
+    assert.doesNotThrow(() => parseData(JSON.parse(JSON.stringify(data))));
+  });
+
+  test('money in is a refund (negative payment)', () => {
+    const data = dataWith({ bankLines: [bankLine({ amount: 40_00 })] });
+    markVat(data, 'b1');
+    assert.equal(data.vatPayments[0].amount, -40_00);
+    assert.equal(data.bankLines[0].note, 'Btw-teruggave');
+  });
+
+  test('doing it twice keeps one payment; unlinking or re-explaining removes it', () => {
+    const data = dataWith({ bankLines: [bankLine()] });
+    markVat(data, 'b1');
+    markVat(data, 'b1');
+    assert.equal(data.vatPayments.length, 1);
+    unlinkLine(data, 'b1');
+    assert.equal(data.vatPayments.length, 0);
+    markVat(data, 'b1');
+    markOther(data, 'b1', 'Toch iets anders');
+    assert.equal(data.vatPayments.length, 0);
+  });
+
+  test('deleting the payment opens the line again', () => {
+    const data = dataWith({ bankLines: [bankLine()] });
+    markVat(data, 'b1');
+    const payment = data.vatPayments[0];
+    releaseVatLine(data, payment);
+    assert.equal(data.bankLines[0].status, 'open');
+    assert.equal(data.bankLines[0].note, '');
+  });
+
+  test('a line without an amount or a missing line is refused', () => {
+    assert.ok(markVat(dataWith({ bankLines: [bankLine({ amount: 0 })] }), 'b1').error);
+    assert.ok(markVat(dataWith(), 'nope').error);
+  });
+
+  test('the link survives the schema check', () => {
+    const data = dataWith({ bankLines: [bankLine()] });
+    markVat(data, 'b1');
+    const back = parseData(JSON.parse(JSON.stringify(data)));
+    assert.equal(back.vatPayments[0].lineId, 'b1');
+  });
+});
+
+describe('report CSV', () => {
+  const periods = [{ label: 'Kwartaal 1' }, { label: 'Kwartaal 2' }];
+  const rows = [
+    { label: 'Omzet', values: [1000_00, 0], total: 1000_00 },
+    { label: '=Kosten', values: [null, 50_00], total: 50_00, parent: 'costs' },
+  ];
+  test('header, indented groups, decimal amounts, empty for no figure, injection-safe text', () => {
+    const out = reportRows('Resultaat', periods, rows, true, { text: csvText, money: csvMoney });
+    assert.deepEqual(out[0], ['Resultaat', 'Kwartaal 1', 'Kwartaal 2', 'Totaal']);
+    assert.deepEqual(out[1], ['Omzet', '1000,00', '0,00', '1000,00']);
+    assert.deepEqual(out[2], ['  =Kosten', '', '50,00', '50,00']);
+    assert.deepEqual(reportRows('=X', periods, [], false, { text: csvText, money: csvMoney })[0][0], "'=X"); // a title that looks like a formula is neutralised
+    assert.equal(buildCsv(out).split('\r\n').length, 3);
+  });
+  test('without a total column there are no total cells', () => {
+    const out = reportRows('Balans', periods, rows, false, { text: csvText, money: csvMoney });
+    assert.equal(out[0].length, 3);
+    assert.equal(out[1].length, 3);
+  });
+});
+
+describe('expenses that are still to pay (creditors)', () => {
+  const noExtra = { kor: false };
+  const open = (o = {}) => expense({ date: '2026-03-01', amount: 121_00, status: 'open', ...o });
+
+  test('an open expense is a creditor, not cash out; the cost is in the result', () => {
+    const data = dataWith({ entries: [open()] });
+    const b = balanceAt(data, '2026-03-31', noExtra);
+    assert.equal(b.liabilities.payables, 121_00);
+    assert.equal(b.assets.bank, 0);
+    assert.equal(b.liabilities.equity.result, -100_00);
+    assert.equal(b.assets.vatReceivable, 21_00);
+    assert.equal(b.balanced, true);
+  });
+
+  test('paying it moves the amount out of the bank on the payment date', () => {
+    const later = dataWith({ entries: [{ ...open(), status: undefined, paidDate: '2026-04-10' }] });
+    for (const day of ['2026-03-31', '2026-04-30']) assert.equal(balanceAt(later, day, noExtra).balanced, true, day);
+    // a payment date after the expense date is when the cash leaves; until then it is a creditor
+    assert.equal(balanceAt(later, '2026-03-31', noExtra).liabilities.payables, 121_00);
+    assert.equal(balanceAt(later, '2026-03-31', noExtra).assets.bank, 0);
+    assert.equal(balanceAt(later, '2026-04-30', noExtra).liabilities.payables, 0);
+    assert.equal(balanceAt(later, '2026-04-30', noExtra).assets.bank, -121_00);
+    // without a payment date an expense is paid on its own date
+    const same = dataWith({ entries: [expense({ date: '2026-03-01', amount: 121_00 })] });
+    assert.equal(balanceAt(same, '2026-03-01', noExtra).assets.bank, -121_00);
+  });
+
+  test('an expense open at the opening date is a creditor then and cash out when it is paid', () => {
+    const entry = { ...open({ date: '2025-12-20' }), status: undefined, paidDate: '2026-01-15' };
+    const data = dataWith({ entries: [entry], opening: { date: '2025-12-31', bank: 1_000_00, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 } });
+    const start = balanceAt(data, '2025-12-31', noExtra);
+    assert.equal(start.liabilities.payables, 121_00);
+    assert.equal(start.liabilities.equity.total, 1_000_00 - 121_00);
+    const later = balanceAt(data, '2026-01-31', noExtra);
+    assert.equal(later.liabilities.payables, 0);
+    assert.equal(later.assets.bank, 879_00);
+    assert.equal(later.liabilities.equity.result, 0);
+    assert.equal(later.balanced, true);
+  });
+
+  test('a part-private open expense still balances', () => {
+    const data = dataWith({ entries: [open({ bizPct: 40 }), expense({ date: '2026-02-01', amount: 50_00 })] });
+    for (const day of ['2026-02-28', '2026-03-31', '2026-12-31']) assert.equal(balanceAt(data, day, noExtra).balanced, true, day);
+  });
+
+  test('linking the payment to the open expense marks it paid on the bank date', () => {
+    const entry = open({ id: 'x1' });
+    const data = dataWith({ entries: [entry], bankLines: [{ id: 'b1', key: 'k', date: '2026-03-20', amount: -121_00, name: 'L', desc: '', status: 'open', note: '', entryIds: [] }] });
+    assert.deepEqual(linkExpense(data, 'b1', 'x1'), { ok: true });
+    assert.equal(data.entries[0].status, undefined);
+    assert.equal(data.entries[0].paidDate, '2026-03-20');
+    assert.equal(balanceAt(data, '2026-03-31', noExtra).liabilities.payables, 0);
+  });
+
+  test('schema: only an open status or a payment date is stored; paid-on-the-date stays as before', () => {
+    const plain = expense({ id: 'p1' });
+    const back = parseData(JSON.parse(JSON.stringify(dataWith({ entries: [plain, open({ id: 'o1' }), { ...expense({ id: 'd1' }), paidDate: '2026-05-01' }, { ...expense({ id: 'z1' }), status: 'paid' }] }))));
+    const get = (id) => back.entries.find((e) => e.id === id);
+    assert.equal('status' in get('p1'), false);
+    assert.equal('paidDate' in get('p1'), false);
+    assert.equal(get('o1').status, 'open');
+    assert.equal(get('d1').paidDate, '2026-05-01');
+    assert.equal('status' in get('z1'), false);
+    assert.throws(() => parseData({ ...dataWith(), entries: [{ ...expense({ id: 'b1' }), status: 'maybe' }] }), Error);
   });
 });

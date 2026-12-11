@@ -760,7 +760,7 @@ function sameFigures(name, actual, expected, tolerance) {
 
   // 3. money in: sales, with the difference shown; nothing becomes revenue by itself
   await page.click('.txrow:has-text("Uitbetaling") [data-act=tx-open]');
-  check('koppelen: bijschrijving heeft Verkoop en Overig', flat(await page.locator('.modal [role=tablist]').innerText()) === 'Verkoop Overig');
+  check('koppelen: bijschrijving heeft Verkoop, Btw en Overig', flat(await page.locator('.modal [role=tablist]').innerText()) === 'Verkoop Btw Overig');
   await page.check('.modal input[data-tx-sale="s1"]');
   await page.check('.modal input[data-tx-sale="s2"]');
   check('koppelen: verschil is nul bij 40 + 60', flat(await page.locator('.modal .sums').innerText()).includes('Verschil € 0,00'), flat(await page.locator('.modal .sums').innerText()));
@@ -845,7 +845,7 @@ function sameFigures(name, actual, expected, tolerance) {
       exp('e2', '2026-05-20', 60_50, 'Software en abonnementen'),
       { id: 'p1', type: 'prv', date: '2026-03-01', party: '', desc: 'Storting', amount: 200_00, dir: 'in', natura: false, createdAt: 1, x: {} },
     ],
-    recurring: [], bankLines: [], importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {},
+    recurring: [], bankLines: [{ id: 'bl1', key: 'bank:bd1', date: '2026-04-30', amount: -100_00, name: 'Belastingdienst', desc: 'Btw eerste kwartaal', status: 'open', note: '', entryIds: [] }], importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {},
     opening: { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 },
   };
   const init = `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', ${JSON.stringify(JSON.stringify(seed))});`;
@@ -912,6 +912,59 @@ function sameFigures(name, actual, expected, tolerance) {
     await page.click('table [data-act=del]');
     await page.click('table [data-act=del-yes]');
     eq('btw-betaling verwijderd', (await stored(page)).vatPayments.length, 0);
+
+    // btw payment made from a bank line
+    await go(page, 'bank');
+    await page.click('.txrow:has-text("Belastingdienst") [data-act=tx-open]');
+    await page.click('.modal [data-act=tx-tab][data-t=vat]');
+    await page.click('.modal form[data-form=txvat] button[type=submit]');
+    data = await stored(page);
+    check('bank: btw-betaling vastgelegd met koppeling naar de regel', data.vatPayments.length === 1 && data.vatPayments[0].lineId === 'bl1' && data.vatPayments[0].amount === 10000, JSON.stringify(data.vatPayments));
+    check('bank: regel is uitgelegd als btw', data.bankLines[0].status === 'other' && data.bankLines[0].note === 'Btw-betaling');
+    check('bank: status toont Btw', flat(await page.locator('.txrow:has-text("Belastingdienst")').innerText()).includes('Btw'));
+    await go(page, 'balans');
+    eq('balans: btw na betaling vanuit de bank', await cellText(page, 'Te betalen btw', '11'), '183,50');
+    await go(page, 'beginbalans');
+    await page.click('table [data-act=del]');
+    await page.click('table [data-act=del-yes]');
+    data = await stored(page);
+    check('bank: btw-betaling verwijderen opent de regel weer', data.vatPayments.length === 0 && data.bankLines[0].status === 'open' && data.bankLines[0].note === '');
+
+    // an expense that is still to pay becomes a creditor
+    await go(page, 'uitgaven');
+    await page.fill('form[data-form=exp] [name=party]', 'Drukkerij');
+    await page.fill('form[data-form=exp] [name=amount]', '242');
+    await page.fill('form[data-form=exp] [name=date]', '2026-06-01');
+    await page.check('form[data-form=exp] [name=unpaid]');
+    await submit(page, 'exp');
+    data = await stored(page);
+    check('uitgave: nog te betalen opgeslagen', data.entries.find((e) => e.party === 'Drukkerij')?.status === 'open');
+    check('uitgave: tag Nog te betalen zichtbaar', (await page.locator('#view [data-act=exp-paid]').count()) === 1);
+    await go(page, 'balans');
+    eq('balans: crediteuren', await cellText(page, 'Crediteuren', '11'), '242,00');
+    eq('balans: activa = passiva met crediteur', await cellText(page, 'Activa', '11'), await cellText(page, 'Passiva', '11'));
+    await go(page, 'uitgaven');
+    await page.click('#view [data-act=exp-paid]');
+    data = await stored(page);
+    const paidExp = data.entries.find((e) => e.party === 'Drukkerij');
+    check('uitgave: markeren als betaald', paidExp.status === undefined && /^\d{4}-\d{2}-\d{2}$/.test(paidExp.paidDate));
+    await go(page, 'balans');
+    eq('balans: crediteur blijft staan tot de betaaldatum (juni)', await cellText(page, 'Crediteuren', '5'), '242,00');
+
+    // export and print
+    await go(page, 'resultaat');
+    const [csvDl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=rep-csv]')]);
+    const repPath = join(tmp, 'resultaat.csv');
+    await csvDl.saveAs(repPath);
+    const repCsv = readFileSync(repPath, 'utf8');
+    check('rapport-csv: BOM, kop met periodes en totaal', repCsv.startsWith('﻿Winst- en verliesrekening;jan 2026;') && repCsv.split('\r\n')[0].endsWith(';Totaal'), repCsv.split('\r\n')[0]);
+    check('rapport-csv: omzetregel met decimale komma', /\r\nOmzet;.*1000,00/.test(repCsv));
+    check('rapport-csv: kostensoorten ingesprongen', repCsv.includes('\r\n  Marketing;'));
+    await go(page, 'balans');
+    const [balDl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=rep-csv]')]);
+    await balDl.saveAs(join(tmp, 'balans.csv'));
+    check('balans-csv heeft Activa en Passiva', /\r\nActiva;/.test(readFileSync(join(tmp, 'balans.csv'), 'utf8')) && /\r\nPassiva;/.test(readFileSync(join(tmp, 'balans.csv'), 'utf8')));
+    check('afdrukknop aanwezig', (await page.locator('[data-act=rep-print]').count()) === 1);
     await context.close();
   }
 

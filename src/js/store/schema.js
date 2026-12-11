@@ -288,6 +288,10 @@ function readEntry(raw, path) {
     clean.cat = string(e.cat, `${path}.cat`, MAX_TEXT.category) || 'Overig';
     clean.bizPct = e.bizPct === undefined ? 100 : int(e.bizPct, `${path}.bizPct`, { min: 1, max: 100 });
     clean.receipt = e.receipt === undefined ? false : bool(e.receipt, `${path}.receipt`);
+    // Paid on the date of the expense unless stated otherwise: stored only when it differs, so older data is unchanged.
+    if (e.status !== undefined && oneOf(e.status, `${path}.status`, ['open', 'paid']) === 'open') clean.status = 'open';
+    const paidDate = date(e.paidDate, `${path}.paidDate`, { optional: true });
+    if (paidDate && clean.status !== 'open') clean.paidDate = paidDate;
     if (e.auto !== undefined) clean.auto = bool(e.auto, `${path}.auto`);
     if (e.foreign !== undefined) clean.foreign = bool(e.foreign, `${path}.foreign`);
   }
@@ -356,12 +360,16 @@ function readVatPayment(raw, path) {
   const p = object(raw, path);
   const amount = int(p.amount, `${path}.amount`);
   if (amount === 0) throw new DataError(`${path}.amount: bedrag ontbreekt`);
-  return {
+  const payment = {
     id: id(p.id, `${path}.id`),
     date: date(p.date, `${path}.date`),
     amount,
     note: string(p.note, `${path}.note`, MAX_TEXT.note),
   };
+  // set when the payment was made from a bank line (the line is then "other" with a btw note)
+  const lineId = id(p.lineId, `${path}.lineId`, { optional: true });
+  if (lineId) payment.lineId = lineId;
+  return payment;
 }
 
 function readImportRule(raw, path) {

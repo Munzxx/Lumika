@@ -57,12 +57,14 @@ function table(ctx, periods, rows, { withTotal, caption }) {
   return `<div class="tablewrap"><table class="rep" data-sel="${picked}"><caption class="sr">${esc(caption)}</caption><thead><tr><th scope="col">${esc(caption)}</th>${heads}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
+const exportBar = () => '<div class="btnrow noprint"><button class="btn ghost small" type="button" data-act="rep-csv">Exporteer als CSV</button><button class="btn ghost small" type="button" data-act="rep-print">Afdrukken</button></div>';
+
 const phoneLabel = (periods, picked) => `<p class="repnow">${esc(periods[picked].label)}</p>`;
 
-export function viewResultaat(ctx) {
+/** The profit and loss as table rows for the chosen kind of period. */
+export function resultaatModel(ctx) {
   const { kind } = ctx.state.report;
   const periods = periodsOf(ctx.year, kind);
-  const picked = selectedIndex(ctx, periods);
   const withTotal = kind !== 'year';
   const report = profitAndLossReport(ctx.data, periods, optionsOf(ctx), { withTotal });
   const sum = (key) => report.columns.map((c) => c[key]);
@@ -73,11 +75,18 @@ export function viewResultaat(ctx) {
     { label: 'Resultaat', values: sum('profit'), total: report.total?.profit, tone: 'net' },
   ];
   const empty = report.columns.every((c) => c.turnover === 0 && c.costs === 0);
+  return { periods, rows, withTotal, empty, title: 'Winst- en verliesrekening', file: 'winst-en-verlies' };
+}
+
+export function viewResultaat(ctx) {
+  const { periods, rows, withTotal, empty } = resultaatModel(ctx);
+  const picked = selectedIndex(ctx, periods);
   return `${head(ctx, 'Winst- en verliesrekening', true)}
     <p class="lead">Wat je verdiende en uitgaf, per periode. Alle bedragen zijn exclusief btw. Bij de kosten telt alleen het zakelijke deel.</p>
     ${controls(ctx, periods, picked)}${phoneLabel(periods, picked)}
     ${empty ? `<p class="hint">Nog geen boekingen in ${ctx.year}. Zodra je verkopen en uitgaven boekt, verschijnen ze hier.</p>` : ''}
     ${table(ctx, periods, rows, { withTotal, caption: 'Resultaat' })}
+    ${exportBar()}
     <p class="hint">Het resultaat is omzet min kosten, vóór inkomstenbelasting. Privé-stortingen en -opnamen horen hier niet bij; die vind je terug op de balans.</p>`;
 }
 
@@ -91,6 +100,7 @@ function balanceRows(balances) {
   const other = pick((b) => b.assets.otherReceivables);
   const vatPayable = pick((b) => b.liabilities.vatPayable);
   const debts = pick((b) => b.liabilities.debts);
+  const payables = pick((b) => b.liabilities.payables);
   return [
     { label: 'Activa', values: pick((b) => b.assets.total), strong: true, toggle: 'assets' },
     { label: 'Liquide middelen', values: pick((b) => b.assets.bank), parent: 'assets' },
@@ -105,6 +115,7 @@ function balanceRows(balances) {
     { label: 'Privé-stortingen', values: pick((b) => b.liabilities.equity.deposits), parent: 'equity' },
     { label: 'Privé-opnamen', values: pick((b) => -b.liabilities.equity.withdrawals), parent: 'equity' },
     { label: 'Te betalen btw', values: vatPayable, parent: 'liab' },
+    ...optional('Crediteuren (uitgaven nog te betalen)', payables, 'liab'),
     ...optional('Leningen en overige schulden', debts, 'liab'),
   ];
 }
@@ -123,13 +134,16 @@ function bankControlHtml(ctx, end, balance) {
     <p class="hint">${ok ? 'Je boekingen en je geïmporteerde bankregels geven hetzelfde banksaldo.' : `Een verschil komt meestal door bankregels die nog niet gekoppeld zijn, of door boekingen waar geen bankregel bij hoort (contant, PayPal).${open}`}</p></section>`;
 }
 
+/** The balance sheet as table rows (one column per period end). */
+export function balansModel(ctx) {
+  const periods = periodsOf(ctx.year, ctx.state.report.kind);
+  const balances = periods.map((p) => balanceAt(ctx.data, p.to, optionsOf(ctx)));
+  return { periods, balances, rows: balanceRows(balances), withTotal: false, title: 'Balans', file: 'balans' };
+}
+
 export function viewBalans(ctx) {
-  const { kind } = ctx.state.report;
-  const periods = periodsOf(ctx.year, kind);
+  const { periods, balances, rows } = balansModel(ctx);
   const picked = selectedIndex(ctx, periods);
-  const options = optionsOf(ctx);
-  const balances = periods.map((p) => balanceAt(ctx.data, p.to, options));
-  const rows = balanceRows(balances);
   const o = ctx.data.opening;
   const noStart = !o.date;
   const hasAny = ctx.data.entries.length > 0;
@@ -142,6 +156,7 @@ export function viewBalans(ctx) {
     <p class="lead">Wat je bezit en wat je schuldig bent, aan het einde van elke periode. Bedragen zijn inclusief btw waar btw bij hoort.</p>
     ${notice}${controls(ctx, periods, picked)}${phoneLabel(periods, picked)}
     ${hasAny || !noStart ? table(ctx, periods, rows, { withTotal: false, caption: 'Stand per einde periode' }) : '<p class="hint">Nog geen boekingen. Boek een verkoop of uitgave, of vul eerst je beginbalans in.</p>'}
+    ${exportBar()}
     ${before}
     ${bankControlHtml(ctx, periods[picked].to, first)}
     <p class="hint">Activa en passiva zijn altijd gelijk: het eigen vermogen is wat overblijft. Vaste activa en schulden blijven staan zoals je ze in de beginbalans invulde; afschrijvingen en aflossingen rekent Lumika niet uit. Een uitgave telt als betaald op de datum van de uitgave.</p>`;

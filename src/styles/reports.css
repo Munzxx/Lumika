@@ -34,3 +34,16 @@ table.rep td.neg{color:var(--bad)}
 .dghead h2{margin:0;font-size:1.15rem}
 .dghead .sub{color:var(--ink-2);font-size:.85rem;margin-left:auto}
 .dgroup[data-open="false"]>.dgbody{display:none}
+/* Afdrukken: alleen het rapport, alle periodes naast elkaar, zwart op wit */
+@media print{
+  .topbar,.tabbar,.fab,#sheet,.repbar,.noprint,.head .tools,.banner,#banner,.toast,.hint,.repnow{display:none!important}
+  body{background:#fff;color:#000;padding:0}
+  .app,main,#view{display:block;max-width:none;gap:0}
+  .tablewrap{overflow:visible;border:0}
+  table.rep [data-c]{display:table-cell!important}
+  table.rep thead{display:table-header-group!important}
+  table.rep th[scope=row]{position:static;background:none!important;min-width:0}
+  table.rep tr.strong th,table.rep tr.strong td{background:none}
+  table.rep{font-size:9pt}
+  .gtoggle .chev{display:none}
+}

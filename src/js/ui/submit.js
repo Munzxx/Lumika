@@ -19,7 +19,7 @@ import { readForm } from './form.js';
 import { submitBankConnect, submitBankFetch } from './bank.js';
 import { submitImportMapping, submitImportRule } from './importer.js';
 import { submitReceipt, submitReceiptBook, submitReceiptLink } from './receipts.js';
-import { submitTxExpense, submitTxOther, submitTxPrivate } from './transactions.js';
+import { submitTxExpense, submitTxOther, submitTxPrivate, submitTxVat } from './transactions.js';
 import { render } from './render.js';
 import { state } from './state.js';
 import { toast } from './toast.js';
@@ -122,6 +122,14 @@ function submitExpense(form, ctx) {
   };
   if (form.has('foreign')) entry.foreign = true;
   else delete entry.foreign;
+  // Paid on the expense date unless marked "still to pay"; an expense that was open and is now paid is paid today.
+  if (form.has('unpaid')) {
+    entry.status = 'open';
+    delete entry.paidDate;
+  } else {
+    delete entry.status;
+    if (previous?.status === 'open') entry.paidDate = ctx.today;
+  }
   upsert(data.entries, previous, entry);
   ensureContact(data, entry.party, 'leverancier');
   state.year = yearOf(date);
@@ -263,6 +271,7 @@ function submitVatPayment(form, ctx) {
   if (Number.isNaN(amount) || amount <= 0) return { error: 'Vul een bedrag in dat groter is dan nul, bijvoorbeeld 480,00.' };
   const old = findById(data.vatPayments, ctx.state.edit ?? '');
   const entry = { id: old?.id ?? newId(), date, amount: form.get('kind') === 'refund' ? -amount : amount, note: form.get('note') };
+  if (old?.lineId) entry.lineId = old.lineId;
   upsert(data.vatPayments, old, entry);
   return { message: old ? 'Btw-betaling gewijzigd' : 'Btw-betaling toegevoegd' };
 }
@@ -286,6 +295,7 @@ const CORE_HANDLERS = {
   rbook: submitReceiptBook,
   txexp: submitTxExpense,
   txother: submitTxOther,
+  txvat: submitTxVat,
   txprivate: submitTxPrivate,
 };
 

@@ -17,6 +17,7 @@ import {
   suggestExpensesFor,
   unlinkedExpenses,
   unlinkedSales,
+  vatPaymentOf,
 } from '../../domain/bank-lines.js';
 import { daysBetween } from '../../domain/import/dates.js';
 import { rankReceipts } from '../../domain/receipts.js';
@@ -43,6 +44,7 @@ function statusCell(ctx, line) {
   const { data } = ctx;
   if (line.status === 'open') return '<span class="tag">Niet gekoppeld</span>';
   if (line.status === 'private') return `<span class="tag">Privé</span>${line.note ? `<span class="sub">${esc(line.note)}</span>` : ''}`;
+  if (line.status === 'other' && vatPaymentOf(data, line)) return `<span class="tag">Btw</span><span class="sub">${esc(line.note)}</span>`;
   if (line.status === 'other') return `<span class="tag">Overig</span><span class="sub">${esc(line.note)}</span>`;
   if (line.amount < 0) {
     const expense = data.entries.find((e) => e.id === line.entryIds[0]);
@@ -190,6 +192,13 @@ function otherTab(line, modal) {
     <p class="err" role="alert" hidden></p><div class="actions"><button class="btn" type="submit">Markeer als overig</button></div></form>`;
 }
 
+function vatTab(line) {
+  const refund = line.amount > 0;
+  return `<form class="form" data-form="txvat" novalidate>
+    <p class="full hint">${refund ? 'Dit is een teruggave van btw door de Belastingdienst.' : 'Dit is een betaling van btw aan de Belastingdienst.'} Lumika legt ${formatMoney(Math.abs(line.amount))} vast als btw-${refund ? 'teruggave' : 'betaling'}. Het telt niet mee voor omzet of kosten, maar wel voor de balans: het bedrag dat je nog moet betalen of terugkrijgt wordt daarmee lager.</p>
+    <p class="err" role="alert" hidden></p><div class="actions"><button class="btn" type="submit">Leg vast als btw-${refund ? 'teruggave' : 'betaling'}</button></div></form>`;
+}
+
 function privateTab(line, modal) {
   const out = line.amount < 0;
   return `<form class="form" data-form="txprivate" novalidate>
@@ -204,13 +213,13 @@ function modal(ctx) {
   if (!m) return '';
   const line = findLine(ctx.data, m.id);
   if (!line) return '';
-  const tabs = line.amount < 0 ? [['costs', 'Kosten'], ['other', 'Overig']] : [['sales', 'Verkoop'], ['other', 'Overig']];
+  const tabs = line.amount < 0 ? [['costs', 'Kosten'], ['vat', 'Btw'], ['other', 'Overig']] : [['sales', 'Verkoop'], ['vat', 'Btw'], ['other', 'Overig']];
   const tab = tabs.some(([id]) => id === m.tab) ? m.tab : tabs[0][0];
   let content;
   if (m.kind === 'private') content = privateTab(line, m);
   else {
     const tabBar = `<div class="seg" role="tablist" aria-label="Koppelen aan">${tabs.map(([id, label]) => `<button type="button" role="tab" data-act="tx-tab" data-t="${id}" aria-pressed="${tab === id}">${label}</button>`).join('')}</div>`;
-    const inner = tab === 'costs' ? expenseTab(ctx, line, m) : tab === 'sales' ? salesTab(ctx, line, m) : otherTab(line, m);
+    const inner = tab === 'costs' ? expenseTab(ctx, line, m) : tab === 'sales' ? salesTab(ctx, line, m) : tab === 'vat' ? vatTab(line) : otherTab(line, m);
     content = `${tabBar}${inner}`;
   }
   const kinds = `<div class="seg" role="group" aria-label="Soort"><button type="button" data-act="tx-kind" data-k="business" aria-pressed="${m.kind !== 'private'}">Zakelijk</button><button type="button" data-act="tx-kind" data-k="private" aria-pressed="${m.kind === 'private'}">Privé</button></div>`;

@@ -3,9 +3,10 @@
 //
 // How the balance is worked out (the app keeps bookings, not a double-entry ledger):
 //   - Cash is the opening bank balance plus what the bookings moved after the opening date: paid sales in,
-//     expenses out (an expense counts as paid on its date), private deposits in, private withdrawals out and
+//     paid expenses out (an expense counts as paid on its date unless it is marked as still to pay), private deposits in, private withdrawals out and
 //     btw payments out. Platform fees on a sale (module extra costs) are taken as paid on the date of the sale.
-//   - Debtors are the sales that are not paid yet on that date, including btw.
+//   - Debtors are the sales that are not paid yet on that date, including btw. Creditors are the expenses that
+//     are not paid yet on that date (the whole amount including btw).
 //   - Btw is the opening btw plus the btw of sales, minus deductible btw, minus payments. Positive = to pay.
 //   - Equity at the opening date is what is left after the owned and owed amounts (so the opening balance always
 //     balances); after that it grows with the result and the private deposits, and shrinks with withdrawals.
@@ -86,6 +87,12 @@ export function paidOn(entry) {
   return entry.paidDate && entry.paidDate > entry.date ? entry.paidDate : entry.date;
 }
 
+/** The day an expense counts as paid: its payment date (never before the expense), else its own date. Null while it is still to be paid. */
+export function expensePaidOn(entry) {
+  if (entry.status === 'open') return null;
+  return entry.paidDate && entry.paidDate > entry.date ? entry.paidDate : entry.date;
+}
+
 /**
  * The balance sheet on `asOf`. Returns `{ beforeOpening: true }` for a date before the opening balance.
  * `assets.total` always equals `liabilities.total` (a test guards this); a difference with the bank is reported
@@ -102,6 +109,13 @@ export function balanceAt(data, asOf, { kor, extraCosts = () => [] }) {
   const sales = data.entries.filter((e) => e.type === 'inc');
   const debtorsAtStart = start === '' ? 0 : sales.filter((e) => openAt(e, start)).reduce((sum, e) => sum + saleAmounts(e, kor).gross, 0);
   const receivables = sales.filter((e) => openAt(e, asOf)).reduce((sum, e) => sum + saleAmounts(e, kor).gross, 0);
+  const expenses = data.entries.filter((e) => e.type === 'exp');
+  const unpaidAt = (entry, day) => entry.date <= day && !(expensePaidOn(entry) !== null && expensePaidOn(entry) <= day);
+  const creditorsAtStart = start === '' ? 0 : expenses.filter((e) => unpaidAt(e, start)).reduce((sum, e) => sum + expenseAmounts(e, kor).gross, 0);
+  const payables = expenses.filter((e) => unpaidAt(e, asOf)).reduce((sum, e) => sum + expenseAmounts(e, kor).gross, 0);
+  const spent = expenses
+    .filter((e) => expensePaidOn(e) !== null && inWindow(expensePaidOn(e)) && e.date <= asOf)
+    .reduce((sum, e) => sum + expenseAmounts(e, kor).gross, 0);
 
   let paidIn = 0;
   let vatOut = 0;
@@ -118,7 +132,6 @@ export function balanceAt(data, asOf, { kor, extraCosts = () => [] }) {
     }
   }
 
-  let spent = 0;
   let vatIn = 0;
   let costs = 0;
   let privateShare = 0;
@@ -128,7 +141,6 @@ export function balanceAt(data, asOf, { kor, extraCosts = () => [] }) {
     if (!inWindow(entry.date)) continue;
     if (entry.type === 'exp') {
       const a = expenseAmounts(entry, kor);
-      spent += a.gross;
       vatIn += a.vatDeductible;
       costs += a.cost;
       privateShare += a.gross - a.businessGross;
@@ -141,15 +153,15 @@ export function balanceAt(data, asOf, { kor, extraCosts = () => [] }) {
 
   const bank = o.bank + paidIn - spent - fees + deposits - drawn - vatPaid;
   const vat = o.vat + vatOut - vatIn - vatPaid;
-  const openingEquity = o.bank + debtorsAtStart + o.fixedAssets + o.otherReceivables - o.vat - o.debts;
+  const openingEquity = o.bank + debtorsAtStart + o.fixedAssets + o.otherReceivables - o.vat - o.debts - creditorsAtStart;
   const result = net - costs - fees;
   const equity = { opening: openingEquity, result, deposits, withdrawals: drawn + privateShare };
   equity.total = equity.opening + equity.result + equity.deposits - equity.withdrawals;
 
   const assets = { bank, receivables, vatReceivable: Math.max(0, -vat), fixedAssets: o.fixedAssets, otherReceivables: o.otherReceivables };
   assets.total = assets.bank + assets.receivables + assets.vatReceivable + assets.fixedAssets + assets.otherReceivables;
-  const liabilities = { vatPayable: Math.max(0, vat), debts: o.debts, equity };
-  liabilities.total = liabilities.vatPayable + liabilities.debts + equity.total;
+  const liabilities = { vatPayable: Math.max(0, vat), payables, debts: o.debts, equity };
+  liabilities.total = liabilities.vatPayable + liabilities.payables + liabilities.debts + equity.total;
   return { asOf, beforeOpening: false, assets, liabilities, balanced: assets.total === liabilities.total };
 }
 
@@ -172,4 +184,19 @@ export function bankControl(data, asOf, cash) {
     openCount: open.length,
     openSum: open.reduce((sum, l) => sum + l.amount, 0),
   };
+}
+
+/**
+ * A report table as CSV rows: a header with the period labels (and "Totaal"), then one row per line.
+ * A row is {label, values, total?, parent?}; a missing figure (null) stays empty, and lines that belong to a
+ * group are indented. Amounts are decimal text ('1234,56'), the same as the other exports.
+ */
+export function reportRows(title, periods, rows, withTotal, { text, money }) {
+  const header = [text(title), ...periods.map((p) => text(p.label)), ...(withTotal ? [text('Totaal')] : [])];
+  const body = rows.map((r) => [
+    text(`${r.parent ? '  ' : ''}${r.label}`),
+    ...r.values.map((v) => (v === null ? '' : money(v))),
+    ...(withTotal ? [r.total === undefined || r.total === null ? '' : money(r.total)] : []),
+  ]);
+  return [header, ...body];
 }

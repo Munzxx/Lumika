@@ -36,6 +36,7 @@ export function viewExpenses(ctx) {
     <label class="f"><span>Zakelijk (%)</span><input type="number" name="bizPct" min="1" max="100" step="1" value="${v.bizPct}" inputmode="numeric"></label>
     ${extraHtml(ctx, 'exp', v.x, 'x_')}
     ${checkField('Bon of factuur bewaard', 'receipt', v.receipt)}
+    ${checkField('Nog niet betaald (komt als crediteur op de balans)', 'unpaid', v.status === 'open')}
     ${checkField('Buitenlandse leverancier (btw mogelijk verlegd)', 'foreign', v.foreign === true)}
     <p class="preview"></p><p class="hint full" data-asset></p>${formActions(ctx, 'Toevoegen')}</form>`;
 
@@ -48,7 +49,7 @@ export function viewExpenses(ctx) {
         .map((e, i) => {
           const a = amounts[i];
           const notes = enabledModules(data).flatMap((m) => m.saleNotes?.(e, ctx) ?? []);
-          return `<tr><td class="d">${formatDate(e.date)}</td><td>${esc(e.party)}${e.desc ? `<span class="sub">${esc(e.desc)}</span>` : ''}${notes.length ? `<span class="sub">${esc(notes.join(' · '))}</span>` : ''}${e.recurringId ? '<span class="sub">Terugkerend</span>' : ''}${e.foreign ? '<span class="sub">Buitenlandse leverancier</span>' : ''}</td><td class="d">${esc(e.cat)}</td><td class="n">${formatMoney(a.gross)}</td>${kor ? '' : `<td class="n">${formatMoney(a.vatTotal)}</td>`}<td class="n">${formatMoney(a.cost)}${a.pct < 100 ? `<span class="sub">${a.pct}% zakelijk</span>` : ''}</td><td>${receiptCell(e, receiptsOf(data, e.id).length)}</td><td class="act">${acts(ctx, e.id, '', receiptsOf(data, e.id).length)}</td></tr>`;
+          return `<tr><td class="d">${formatDate(e.date)}</td><td>${esc(e.party)}${e.desc ? `<span class="sub">${esc(e.desc)}</span>` : ''}${notes.length ? `<span class="sub">${esc(notes.join(' · '))}</span>` : ''}${e.recurringId ? '<span class="sub">Terugkerend</span>' : ''}${e.status === 'open' ? `<button class="tag" type="button" data-act="exp-paid" data-id="${esc(e.id)}" title="Markeer als betaald">Nog te betalen</button>` : ''}${e.foreign ? '<span class="sub">Buitenlandse leverancier</span>' : ''}</td><td class="d">${esc(e.cat)}</td><td class="n">${formatMoney(a.gross)}</td>${kor ? '' : `<td class="n">${formatMoney(a.vatTotal)}</td>`}<td class="n">${formatMoney(a.cost)}${a.pct < 100 ? `<span class="sub">${a.pct}% zakelijk</span>` : ''}</td><td>${receiptCell(e, receiptsOf(data, e.id).length)}</td><td class="act">${acts(ctx, e.id, '', receiptsOf(data, e.id).length)}</td></tr>`;
         })
         .join('')
     : emptyRow(kor ? 7 : 8, calc.exp.length ? 'Alle uitgaven hebben een bon of foto.' : `Nog geen uitgaven in ${ctx.year}. Voeg hierboven je eerste kostenpost toe.`);

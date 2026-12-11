@@ -63,6 +63,10 @@ export function expenseDifference(data, line) {
 }
 
 function reset(data, line) {
+  // A btw payment made for this line goes with it.
+  for (let i = data.vatPayments.length - 1; i >= 0; i--) {
+    if (data.vatPayments[i].lineId === line.id) data.vatPayments.splice(i, 1);
+  }
   // A private booking made for this line goes with it; a linked expense or sale is a real booking and stays.
   if (line.status === 'private') {
     const index = data.entries.findIndex((e) => e.id === line.entryIds[0] && e.type === 'prv');
@@ -91,6 +95,11 @@ export function linkExpense(data, lineId, entryId) {
   reset(data, line);
   line.status = 'linked';
   line.entryIds = [entry.id];
+  // The payment is the proof: an expense that was still to be paid is paid on the day of the bank line.
+  if (entry.status === 'open') {
+    delete entry.status;
+    entry.paidDate = line.date;
+  }
   return { ok: true };
 }
 
@@ -160,6 +169,40 @@ export function markOther(data, lineId, note) {
   line.status = 'other';
   line.note = reason;
   return { ok: true };
+}
+
+/**
+ * A payment to (money out) or refund from (money in) the tax office. It is kept as a btw payment for the balance
+ * sheet and the line is explained as "other", so it needs no expense or sale.
+ */
+export function markVat(data, lineId) {
+  const line = findLine(data, lineId);
+  if (!line) return { error: 'Deze bankregel bestaat niet meer.' };
+  if (line.amount === 0) return { error: 'Een regel zonder bedrag kan geen btw-betaling zijn.' };
+  reset(data, line);
+  const refund = line.amount > 0;
+  data.vatPayments.push({
+    id: newId(),
+    date: line.date,
+    amount: -line.amount,
+    note: cut(refund ? 'Btw-teruggave' : 'Btw-betaling', MAX_TEXT.note),
+    lineId: line.id,
+  });
+  line.status = 'other';
+  line.note = refund ? 'Btw-teruggave' : 'Btw-betaling';
+  return { ok: true };
+}
+
+/** True when the line was explained as a btw payment. */
+export const vatPaymentOf = (data, line) => data.vatPayments.find((p) => p.lineId === line.id);
+
+/** Called when a btw payment is deleted: the bank line it was made for is open again. */
+export function releaseVatLine(data, payment) {
+  const line = payment?.lineId ? findLine(data, payment.lineId) : null;
+  if (line && line.status === 'other') {
+    line.status = 'open';
+    line.note = '';
+  }
 }
 
 /** A private movement: money put into (in) or taken out of (out) the business by the owner. */

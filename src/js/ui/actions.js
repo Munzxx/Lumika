@@ -1,9 +1,9 @@
 // Click actions (buttons with data-act). Each one changes data or interface state, then redraws.
 
-import { releaseBankLines } from '../domain/bank-lines.js';
+import { releaseBankLines, releaseVatLine } from '../domain/bank-lines.js';
 import { buildDemoData } from '../demo/demo-data.js';
 import { nowMs, today } from '../core/clock.js';
-import { removeById } from '../core/collections.js';
+import { findById, removeById } from '../core/collections.js';
 import { yearOf } from '../core/dates.js';
 import { buildYearCsv } from '../domain/export.js';
 import { autoGenerate, generateFor } from '../domain/recurring.js';
@@ -30,6 +30,7 @@ import { state } from './state.js';
 import { toast } from './toast.js';
 
 function removeItem(data, id) {
+  releaseVatLine(data, findById(data.vatPayments, id));
   for (const list of [data.entries, data.recurring, data.contacts, data.importRules, data.vatPayments]) {
     if (removeById(list, id)) return;
   }
@@ -185,6 +186,14 @@ const ACTIONS = {
     const wasPaid = entry.status === 'paid';
     entry.status = wasPaid ? 'open' : 'paid';
     entry.paidDate = wasPaid ? '' : today();
+    store.save();
+    render();
+  },
+  'exp-paid': (id) => {
+    const entry = store.data.entries.find((e) => e.id === id && e.type === 'exp' && e.status === 'open');
+    if (!entry) return;
+    delete entry.status;
+    entry.paidDate = today();
     store.save();
     render();
   },

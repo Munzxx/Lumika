@@ -1,7 +1,24 @@
-// Click actions of the report pages: the kind of period, the period shown on a phone and collapsed groups.
+// Click actions of the report pages: the kind of period, the period shown on a phone, collapsed groups,
+// CSV export and printing.
 
+import { buildCsv, csvMoney, csvText } from '../domain/csv.js';
+import { reportRows } from '../domain/reports.js';
+import { saveFile } from './files.js';
+import { buildContext } from './context.js';
 import { render } from './render.js';
+import { toast } from './toast.js';
 import { state } from './state.js';
+import { balansModel, resultaatModel } from './views/reports.js';
+
+async function exportReport() {
+  const ctx = buildContext();
+  const model = state.route === 'balans' ? balansModel(ctx) : resultaatModel(ctx);
+  const rows = reportRows(model.title, model.periods, model.rows, model.withTotal, { text: csvText, money: csvMoney });
+  const kind = state.report.kind;
+  const result = await saveFile(`lumika-${model.file}-${ctx.year}-${kind}.csv`, buildCsv(rows), 'text/csv');
+  if (result === 'saved') toast('CSV bewaard');
+  else if (result === 'failed') toast('Exporteren is niet gelukt');
+}
 
 export const REPORT_ACTIONS = {
   'rep-kind': (kind) => {
@@ -19,4 +36,6 @@ export const REPORT_ACTIONS = {
     else closed.add(group);
     render();
   },
+  'rep-csv': () => exportReport(),
+  'rep-print': () => globalThis.print(),
 };

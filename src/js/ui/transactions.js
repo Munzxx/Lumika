@@ -8,6 +8,7 @@ import {
   linkExpense,
   linkSales,
   markOther,
+  markVat,
   markPrivate,
   unlinkLine,
 } from '../domain/bank-lines.js';
@@ -168,6 +169,16 @@ export function submitTxOther(form, ctx) {
   if (result.error) return fail(result.error);
   closeModal();
   return { message: 'Gemarkeerd als overig' };
+}
+
+/** Form "txvat": the line is a payment to (or refund from) the tax office. */
+export function submitTxVat(_form, ctx) {
+  const modal = state.tx.modal;
+  if (!modal) return { error: 'Het venster is gesloten.' };
+  const result = markVat(ctx.data, modal.id);
+  if (result.error) return fail(result.error);
+  closeModal();
+  return { message: 'Vastgelegd als btw-betaling' };
 }
 
 /** Form "txprivate": a private deposit or withdrawal. */
