@@ -1,6 +1,7 @@
 import { handleClick, readRestoreFile } from './actions.js';
 import { onWidgetToggle } from './dashboard.js';
 import { handleImportChange, readImportFiles } from './importer.js';
+import { fillCustomer } from './invoices.js';
 import { addPhotos } from './receipts.js';
 import { chooseNewReceipt, onTxDraft, onTxField, onTxSale } from './transactions.js';
 import { updatePreview, syncRecurringKind } from './preview.js';
@@ -42,6 +43,10 @@ export function registerEvents() {
       state.edit = null;
       state.confirm = null;
       render();
+      return;
+    }
+    if (target.matches('form[data-form=invoice] [name=party]')) {
+      fillCustomer(target.form);
       return;
     }
     if (target.matches('form[data-form=rec] [name=kind]')) {

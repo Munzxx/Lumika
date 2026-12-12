@@ -10,6 +10,7 @@ import { viewContacts } from './views/contacts.js';
 import { hydratePhotos } from './photo-dom.js';
 import { viewExpenses } from './views/expenses.js';
 import { viewImport } from './views/import.js';
+import { viewInvoice, viewInvoiceForm } from './views/invoice.js';
 import { viewBank } from './views/bank-page.js';
 import { viewDashboard } from './views/dashboard.js';
 import { viewBalans, viewBeginbalans, viewResultaat } from './views/reports.js';
@@ -25,6 +26,8 @@ import { viewWelcome } from './views/welcome.js';
 const CORE_VIEWS = {
   overzicht: viewDashboard,
   verkoop: viewSales,
+  factuur: viewInvoiceForm,
+  factuurweergave: viewInvoice,
   uitgaven: viewExpenses,
   bonnen: viewReceipts,
   terugkerend: viewRecurring,

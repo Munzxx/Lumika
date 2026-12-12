@@ -31,6 +31,11 @@ export function viewSettings(ctx) {
     <label class="f span2"><span>Bedrijfsnaam</span><input name="name" maxlength="120" value="${esc(c.name)}" autocomplete="off"></label>
     <label class="f"><span>KvK-nummer</span><input name="kvk" maxlength="40" value="${esc(c.kvk)}" autocomplete="off"></label>
     <label class="f"><span>Btw-nummer</span><input name="btw" maxlength="40" value="${esc(c.btw)}" autocomplete="off"></label>
+    <label class="f span2"><span>Straat en huisnummer</span><input name="street" maxlength="120" value="${esc(c.street)}" autocomplete="off"></label>
+    <label class="f"><span>Postcode en plaats</span><input name="city" maxlength="80" value="${esc(c.city)}" autocomplete="off"></label>
+    <label class="f"><span>E-mailadres</span><input name="email" maxlength="120" value="${esc(c.email)}" autocomplete="off"></label>
+    <label class="f span2"><span>IBAN (voor op de factuur)</span><input name="iban" maxlength="40" value="${esc(c.iban)}" autocomplete="off"></label>
+    <label class="f span2"><span>Tekst onderaan elke factuur (mag leeg)</span><input name="invoiceNote" maxlength="300" value="${esc(c.invoiceNote)}" autocomplete="off"></label>
     <label class="f"><span>Betaaltermijn (dagen)</span><input type="number" name="payDays" min="0" max="365" step="1" value="${c.payDays}"></label>
     <label class="f"><span>Belasting opzij zetten (% van winst)</span><input type="number" name="reservePct" min="0" max="100" step="1" value="${c.reservePct}"></label>
     ${checkField('Ik pas de kleineondernemersregeling (KOR) toe en reken geen btw', 'kor', c.kor, true)}

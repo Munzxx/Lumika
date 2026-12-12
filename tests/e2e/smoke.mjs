@@ -244,7 +244,7 @@ function sameFigures(name, actual, expected, tolerance) {
   const backupPath = join(tmp, 'backup.json');
   await download.saveAs(backupPath);
   const backup = JSON.parse(readFileSync(backupPath, 'utf8'));
-  check('back-up heeft kop en schemaversie', backup.app === 'lumika' && backup.schemaVersion === 7 && backup.format === 1);
+  check('back-up heeft kop en schemaversie', backup.app === 'lumika' && backup.schemaVersion === 8 && backup.format === 1);
   eq('back-up bevat alle boekingen', backup.data.entries.length, 4 + 23);
   const [csvDownload] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=csv]')]);
   const csvPath = join(tmp, 'export.csv');
@@ -277,7 +277,7 @@ function sameFigures(name, actual, expected, tolerance) {
   await bad.page.setInputFiles('input[data-file=restore]', legacyPath);
   await bad.page.waitForTimeout(300);
   const migrated = await stored(bad.page);
-  check('v1-back-up wordt omgezet naar centen', migrated.schemaVersion === 7 && migrated.entries[0].amount === 45050 && migrated.moduleData.uren.hours[0].hours100 === 150);
+  check('v1-back-up wordt omgezet naar centen', migrated.schemaVersion === 8 && migrated.entries[0].amount === 45050 && migrated.moduleData.uren.hours[0].hours100 === 150);
   await bad.context.close();
 
   // user text is shown as text, never run
@@ -314,7 +314,7 @@ function sameFigures(name, actual, expected, tolerance) {
   const stats = flat(await page.locator('.stats').innerText());
   check('v1-gegevens worden overgenomen', stats.includes('OMZET € 450,50') && stats.includes('KOSTEN € 8,26'), stats);
   const data = await stored(page);
-  eq('nieuwe opslag is schema 7', data.schemaVersion, 7);
+  eq('nieuwe opslag is schema 8', data.schemaVersion, 8);
   check('oude opslag blijft als vangnet staan', await page.evaluate(() => localStorage.getItem('lumika.v1') !== null));
   await context.close();
 }
@@ -1049,6 +1049,163 @@ function sameFigures(name, actual, expected, tolerance) {
     await page.reload();
     check('dashboard: keuze blijft na verversen', !(await page.locator('.dgroup[data-group=now] .dgbody').isVisible()) && (await page.locator('.dgroup[data-group=details] .dgbody').isVisible()));
     eq('telefoon: dashboard zonder horizontaal scrollen', await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 1, true);
+    await context.close();
+  }
+}
+
+// --- 5h. Facturen: maken, bekijken, PDF, wijzigen, nummering, KOR -----------------------------------
+{
+  const company = { name: 'Testbedrijf', kvk: '12345678', btw: 'NL000000000B01', street: 'Teststraat 1', city: '1234 AB Teststad', email: 'info@example.com', iban: 'NL00TEST0000000000', invoiceNote: 'Bedankt voor je opdracht', kor: false, payDays: 14, autoNumber: true, reservePct: 0, lastBackup: 0, modules: {} };
+  const seed = { schemaVersion: 8, setup: true, demo: false, company, contacts: [], entries: [], recurring: [], bankLines: [], importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {}, opening: { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 } };
+  const initFor = (data) => `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', ${JSON.stringify(JSON.stringify(data))});`;
+  const fillLine = async (page, index, desc, qty, unit) => {
+    const row = page.locator('[data-line]').nth(index);
+    await row.locator('[name=line_desc]').fill(desc);
+    await row.locator('[name=line_qty]').fill(qty);
+    await row.locator('[name=line_unit]').fill(unit);
+  };
+
+  {
+    const { context, page } = await open({ init: initFor(seed) });
+    check('factuur: menu Facturen bevat Nieuwe factuur', flat(await page.locator('#nav').innerText()).includes('Facturen'));
+    await go(page, 'factuur');
+    check('factuur: formulier met een lege regel', (await page.locator('[data-line]').count()) === 1);
+    check('factuur: geen waarschuwing als bedrijfsgegevens compleet zijn', (await page.locator('#view .banner.warn').count()) === 0);
+    await page.fill('[name=party]', 'Klant BV');
+    await page.fill('[name=buyerAddress]', 'Klantweg 22');
+    await page.fill('[name=buyerCity]', '4321 BA Plaats');
+    await page.fill('[name=buyerEmail]', 'klant@example.com');
+    await page.fill('[name=date]', '2026-11-05');
+    await fillLine(page, 0, 'Advies', '2,5', '100,00');
+    await page.click('[data-act=inv-line-add]');
+    check('factuur: regel toevoegen', (await page.locator('[data-line]').count()) === 2);
+    await fillLine(page, 1, 'Reiskosten', '1', '12,50');
+    check('factuur: totaal onder het formulier', flat(await page.locator('.preview').innerText()).includes('262,50') && flat(await page.locator('.preview').innerText()).includes('317,63'), flat(await page.locator('.preview').innerText()));
+
+    // an incomplete row and a bad quantity are refused
+    await page.click('[data-act=inv-line-add]');
+    await page.locator('[data-line]').nth(2).locator('[name=line_unit]').fill('5,00');
+    await submit(page, 'invoice');
+    check('factuur: regel zonder omschrijving geeft een fout', flat(await page.locator('.err').innerText()).includes('Regel 3'), flat(await page.locator('.err').innerText()));
+    await page.locator('[data-line]').nth(2).locator('[name=line_desc]').fill('Extra');
+    await page.locator('[data-line]').nth(2).locator('[name=line_qty]').fill('abc');
+    await submit(page, 'invoice');
+    check('factuur: slecht aantal geeft een fout', flat(await page.locator('.err').innerText()).includes('aantal'));
+    await page.click('[data-line]:nth-of-type(3) [data-act=inv-line-del]');
+    check('factuur: regel weghalen', (await page.locator('[data-line]').count()) === 2);
+
+    await submit(page, 'invoice');
+    await page.waitForTimeout(150);
+    let data = await stored(page);
+    const inv = data.entries[0];
+    check('factuur: opgeslagen als verkoop met regels', data.entries.length === 1 && inv.type === 'inc' && inv.amount === 262_50 && inv.invoice.lines.length === 2 && inv.number === '2026-0001', JSON.stringify(inv));
+    check('factuur: klant en adres onthouden bij contacten', data.contacts.length === 1 && data.contacts[0].address === 'Klantweg 22' && data.contacts[0].email === 'klant@example.com', JSON.stringify(data.contacts));
+    eq('factuur: na opslaan open de factuur', await page.evaluate(() => location.hash), `#factuurweergave/${inv.id}`);
+    const sheetText = flat(await page.locator('.invsheet').innerText());
+    check('factuur: toont nummer, klant, regels en totalen', ['2026-0001', 'Klant BV', 'Advies', 'Reiskosten', '262,50', '55,13', '317,63', 'Testbedrijf', 'KvK 12345678', 'NL00 TEST 0000 0000 00'].every((t) => sheetText.includes(t)), sheetText);
+    check('factuur: betaalverzoek en eigen tekst', sheetText.includes('te betalen onder vermelding van factuurnummer 2026-0001') && sheetText.includes('Bedankt voor je opdracht'));
+
+    // the pdf
+    const [pdf] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=inv-pdf]')]);
+    eq('factuur: pdf-bestandsnaam', pdf.suggestedFilename(), 'factuur-2026-0001.pdf');
+    await pdf.saveAs(join(tmp, 'factuur.pdf'));
+    const pdfBytes = readFileSync(join(tmp, 'factuur.pdf'));
+    check('factuur: pdf heeft kop en einde', pdfBytes.subarray(0, 8).toString('latin1') === '%PDF-1.4' && pdfBytes.subarray(-6).toString('latin1') === '%%EOF\n');
+    check('factuur: afdrukknop aanwezig', (await page.locator('[data-act=inv-print]').count()) === 1);
+
+    // the same sale in the lists and reports, counted once
+    await go(page, 'verkoop');
+    check('verkopen: factuurregel met nummer en knop Factuur', flat(await page.locator('#view tbody tr').first().innerText()).includes('2026-0001') && (await page.locator('#view tbody tr a[href^="#factuurweergave/"]').count()) === 1);
+    await go(page, 'resultaat');
+    eq('rapport: omzet telt de factuur eenmaal', flat(await page.locator('table.rep tbody tr', { hasText: 'Omzet' }).first().locator('[data-c="t"]').innerText()), '262,50');
+
+    // changing the invoice from the sales list opens the invoice form
+    await go(page, 'verkoop');
+    await page.click('#view tbody tr [data-act=edit]');
+    eq('factuur: Wijzig opent het factuurformulier', await page.evaluate(() => location.hash), `#factuur/${inv.id}`);
+    await page.waitForSelector('[data-line]');
+    eq('factuur: formulier toont de bewaarde regels', await page.locator('[data-line]').count(), 2);
+    await fillLine(page, 1, 'Reiskosten', '2', '12,50');
+    await submit(page, 'invoice');
+    await page.waitForTimeout(150);
+    data = await stored(page);
+    check('factuur: wijzigen houdt nummer en id en past het bedrag aan', data.entries.length === 1 && data.entries[0].id === inv.id && data.entries[0].number === '2026-0001' && data.entries[0].amount === 275_00, JSON.stringify(data.entries[0]));
+
+    // a second invoice gets the next number; a used number is refused
+    await go(page, 'factuur');
+    await page.fill('[name=party]', 'Klant BV');
+    check('factuur: bekende klant vult het adres in', (await page.inputValue('[name=buyerAddress]')) === 'Klantweg 22' || (await page.evaluate(() => { document.querySelector('[name=party]').dispatchEvent(new Event('change', { bubbles: true })); return document.querySelector('[name=buyerAddress]').value; })) === 'Klantweg 22');
+    await fillLine(page, 0, 'Onderhoud', '1', '50,00');
+    await page.fill('[name=number]', '2026-0001');
+    await submit(page, 'invoice');
+    check('factuur: bestaand nummer wordt geweigerd', flat(await page.locator('.err').innerText()).includes('al gebruikt'));
+    await page.fill('[name=number]', '');
+    await submit(page, 'invoice');
+    await page.waitForTimeout(150);
+    data = await stored(page);
+    check('factuur: tweede factuur krijgt het volgende nummer', data.entries.length === 2 && data.entries[1].number === '2026-0002', data.entries.map((e) => e.number).join());
+
+    // mark paid from the invoice
+    await page.click('[data-act=paid]');
+    data = await stored(page);
+    check('factuur: markeren als betaald', data.entries[1].status === 'paid');
+    check('factuur: betaald staat op de factuur', flat(await page.locator('.invsheet').innerText()).includes('Deze factuur is betaald'));
+
+    // deleting an invoice removes it from the data
+    await go(page, 'verkoop');
+    await page.click('#view tbody tr:nth-child(1) [data-act=del]');
+    await page.click('#view tbody tr [data-act=del-yes]');
+    data = await stored(page);
+    eq('factuur: verwijderen', data.entries.length, 1);
+    await go(page, 'factuurweergave/bestaatniet');
+    check('factuur: onbekende factuur toont een melding', flat(await page.locator('#view').innerText()).includes('bestaat niet'));
+    check('factuur: geen scriptfouten', pageErrors.length === 0, pageErrors.join(' | '));
+    await context.close();
+  }
+
+  // incomplete company details give a warning; under the KOR there is no btw and the statement is shown
+  {
+    const kor = { ...seed, company: { ...company, name: '', street: '', city: '', kvk: '', btw: '', kor: true } };
+    const { context, page } = await open({ init: initFor(kor) });
+    await go(page, 'factuur');
+    const warning = flat(await page.locator('#view .banner.warn').innerText());
+    check('factuur: waarschuwing met wat ontbreekt', warning.includes('bedrijfsnaam') && warning.includes('adres') && warning.includes('KvK-nummer') && !warning.includes('btw-nummer'), warning);
+    eq('factuur: geen btw-keuze onder de KOR', await page.locator('[name=vatRate]').count(), 0);
+    await page.fill('[name=party]', 'Klant');
+    await page.fill('[name=date]', '2026-11-05');
+    await fillLine(page, 0, 'Werk', '1', '100,00');
+    await submit(page, 'invoice');
+    await page.waitForTimeout(150);
+    const data = await stored(page);
+    check('factuur KOR: zonder btw opgeslagen', data.entries[0].vatRate === 0 && data.entries[0].amount === 100_00);
+    const text = flat(await page.locator('.invsheet').innerText());
+    check('factuur KOR: vermelding van de regeling, geen btw-regel', text.includes('kleineondernemersregeling') && !text.includes('Totaal excl. btw'), text);
+    await context.close();
+  }
+
+  // phone: the form fits and the add sheet offers an invoice
+  {
+    const { context, page } = await open({ viewport: { width: 390, height: 844 }, init: initFor(seed) });
+    await go(page, 'factuur');
+    eq('factuur telefoon: zonder horizontaal scrollen', (await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1, true);
+    await page.click('.fab, [data-act=sheet-add]');
+    check('factuur telefoon: toevoegmenu heeft Factuur maken', flat(await page.locator('#sheet').innerText()).includes('Factuur maken'));
+    await context.close();
+  }
+
+  // settings keep the new company details
+  {
+    const { context, page } = await open({ init: initFor(seed) });
+    await go(page, 'instellingen');
+    await page.fill('form[data-form=settings] [name=street]', 'Nieuwe straat 5');
+    await page.fill('form[data-form=settings] [name=iban]', 'nl00 test 0000 0000 01');
+    await page.click('form[data-form=settings] button[type=submit]');
+    await page.waitForTimeout(100);
+    const data = await stored(page);
+    check('instellingen: adres en IBAN bewaard, IBAN zonder spaties in hoofdletters', data.company.street === 'Nieuwe straat 5' && data.company.iban === 'NL00TEST0000000001', JSON.stringify(data.company));
+    await page.fill('form[data-form=settings] [name=iban]', 'geen iban');
+    await page.click('form[data-form=settings] button[type=submit]');
+    check('instellingen: ongeldig IBAN wordt geweigerd', flat(await page.locator('form[data-form=settings] .err').innerText()).includes('IBAN'));
     await context.close();
   }
 }

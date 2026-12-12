@@ -1,5 +1,6 @@
 import { SMALL_ASSET_LIMIT_CENTS } from '../constants.js';
 import { formatMoney, parseMoney, vatOnNet } from '../core/money.js';
+import { invoiceNet, parseQuantity } from '../domain/invoice.js';
 import { expenseAmounts } from '../domain/vat.js';
 import { store } from '../store/instance.js';
 import { $ } from './dom.js';
@@ -9,6 +10,10 @@ export function updatePreview(form) {
   const preview = $('.preview', form);
   if (!preview) return;
   const kor = store.data.company.kor;
+  if (form.dataset.preview === 'invoice') {
+    previewInvoice(form, preview, kor);
+    return;
+  }
   const data = new FormData(form);
   const raw = String(data.get('amount') ?? '').trim();
   const cents = parseMoney(raw);
@@ -33,6 +38,21 @@ export function updatePreview(form) {
       ? 'Apparatuur van € 450 of meer per bedrijfsmiddel schrijf je meestal over meerdere jaren af in plaats van in één keer af te trekken. Controleer dit bij de Belastingdienst.'
       : '';
   }
+}
+
+/** The total under the invoice form, from the lines that are filled in so far. */
+function previewInvoice(form, preview, kor) {
+  const lines = [...form.querySelectorAll('[data-line]')]
+    .map((row) => ({ qty100: parseQuantity($('[name=line_qty]', row).value), unit: parseMoney($('[name=line_unit]', row).value) }))
+    .filter((line) => !Number.isNaN(line.qty100) && !Number.isNaN(line.unit));
+  if (lines.length === 0) {
+    preview.textContent = '';
+    return;
+  }
+  const net = invoiceNet(lines);
+  const rate = kor ? 0 : Number(new FormData(form).get('vatRate') || 0);
+  const vat = vatOnNet(net, rate);
+  preview.innerHTML = kor ? `Totaal <b>${formatMoney(net)}</b>, zonder btw` : `Excl. btw <b>${formatMoney(net)}</b> · Btw <b>${formatMoney(vat)}</b> · Totaal incl. btw <b>${formatMoney(net + vat)}</b>`;
 }
 
 /** Shows only the form fields that belong to the chosen kind (sale or expense) in the recurring form. */

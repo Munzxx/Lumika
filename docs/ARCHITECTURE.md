@@ -29,12 +29,13 @@ Dependencies point downwards only: `ui` may use everything, `modules` use `core`
 
 ## Data and storage
 
-`store/schema.js` defines schema version 7 and is the only place that knows its shape:
+`store/schema.js` defines schema version 8 and is the only place that knows its shape:
 
 ```
 { schemaVersion, setup, demo,
-  company: { name, kvk, btw, kor, payDays, autoNumber, reservePct, lastBackup, modules: { <id>: bool } },
-  contacts[], entries[]      // 'inc' sales, 'exp' expenses, 'prv' private deposits/withdrawals (never in revenue, costs, profit or vat)
+  company: { name, kvk, btw, street, city, email, iban, invoiceNote, kor, payDays, autoNumber, reservePct, lastBackup, modules: { <id>: bool } },
+  contacts[],                  // { id, name, type, kvk, btw, email, address, city, note }
+  entries[]                    // 'inc' sales (an invoice is a sale with an `invoice`, see Invoices), 'exp' expenses, 'prv' private deposits/withdrawals (never in revenue, costs, profit or vat)
   recurring[],
   receipts[],                  // facts about a receipt (date, amount, party, entryId); the photo itself is in IndexedDB under the receipt id
   vatPayments[],               // { id, date, amount (cents; positive = paid to the tax office, negative = refund), note, lineId? (bank line it was made from) }
@@ -47,6 +48,7 @@ Dependencies point downwards only: `ui` may use everything, `modules` use `core`
 - `parseData(raw)` migrates (v1, v2 ... v6 each step to the next), validates every field with the strict readers in `store/readers.js` and returns clean data, or throws a `DataError` with a path and reason. Everything from localStorage or a backup file goes through it.
 - The **schema version is separate from the app version**. Change it only when a stored field changes type or meaning, and add a migration in `schema.js` plus a unit test with a fixture of the old format.
 - Storage keys: `lumika.data` (current), `lumika.v1` (read once for migration, never deleted), `lumika.corrupt` and `lumika.corrupt.<timestamp>` (unreadable text kept as a safety copy, never overwritten).
+- Schema 8 adds invoices (an optional `invoice` on a sale), the company's address, e-mail, IBAN and invoice note, and an address on contacts. All are optional, so migration 7 to 8 only raises the version; the version is raised on purpose so that an older Lumika refuses these data instead of dropping the invoice lines when it saves.
 - Schema 7 adds `opening` and `vatPayments` (see Reports). Older data gets an empty opening balance and no payments; nothing else changes.
 - Backup file: `{ app: 'lumika', format: 1, schemaVersion, appVersion, exportedAt, data }`. Version 1 backups (`v: 1`) are migrated on restore.
 - Schema 6: contacts, entries, recurring bookings, bank lines, import rules and receipts may carry `updatedAt`, and `deleted` lists removed ids. They are not set by the code that changes data: `store/changes.js` compares the data with the snapshot of the last save and stamps what changed (a record without `updatedAt` counts as oldest). Module lists are tracked through `mod.collections`; a module validator that drops unknown fields also drops `updatedAt` (to be fixed with the merge in 6.1).
@@ -111,6 +113,10 @@ The dashboard groups its widgets (`GROUPS` in `widgets.js`: Nu, Geld en belastin
 The top bar (`ui/views/topbar.js`) holds the main menu with drop-down groups (`<details class="dd">`, closed by a click outside or Escape), the company name, the bell (the same list as the dashboard's attention widget, `ui/views/attention.js`) and Settings. The dashboard (`ui/views/dashboard.js`) renders the widgets of `ui/views/widgets.js`; which ones are switched off is a per-browser preference in `store/dashboard-prefs.js` (not part of the data or a backup).
 
 `ui/context.js` builds one context object per render (`data`, `state`, `year`, `years`, `today`, `kor`, `calc`). Views return HTML strings; **every user-supplied value goes through `esc()`**. Events are delegated from one place (`ui/events.js`): `data-act` for buttons, `data-form` for forms, `data-yr` for the year selector. Routes are hash routes and stay Dutch (`#overzicht` is the dashboard, `#verkoop` the sales page, `#uitgaven`, `#bonnen`, `#terugkerend`, `#prive`, `#contacten`, `#bank`, `#import`, `#resultaat`, `#balans`, `#beginbalans`, `#uren`, `#verhuur`, `#transport`, `#instellingen`). "Today" always comes from `core/clock.js`, so tests can fix the date.
+
+## Invoices (8.0)
+
+An invoice is a sale (`type: 'inc'`) with an `invoice`: `{ delivery, buyer: { address, city, email, btw }, lines: [{ desc, qty100 (hundredths), unit (cents) }], note?, sentAt? }`. The sale's `amount` is the net total of the lines and the btw is worked out from it like for every sale, so reports, btw and the balance need nothing new and nothing is counted twice. The buyer's address is a snapshot: changing the contact later does not change an invoice that was made. `domain/invoice.js` holds the arithmetic (`lineAmount` rounds per line half away from zero), `invoiceModel` (everything that is printed, built from the sale and the company) and `paymentText`. `pdf/` draws that model: `writer.js` is a small PDF writer (A4, Helvetica and Helvetica-Bold, text as WinAnsi hex strings, no library, no embedded font), `metrics.js` has the character widths for aligning and wrapping, `invoice.js` is the layout with page breaks and a footer. The screen (`ui/views/invoice.js`) and the PDF use the same model. Routes carry an item after a slash: `#factuur` (new), `#factuur/ID` (change), `#factuurweergave/ID` (view, PDF, share, print); `state.param` holds it. Under the KOR the invoice shows no btw and the statement `KOR_STATEMENT`. A number must be unique among sales; automatic numbers are the next one of the year (`domain/numbering.js`), so deleting the newest invoice frees its number. Changing a sale that is an invoice always goes through the invoice form.
 
 ## Vault
 

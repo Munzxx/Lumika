@@ -17,6 +17,7 @@ import { buildContext } from './context.js';
 import { $ } from './dom.js';
 import { readForm } from './form.js';
 import { submitBankConnect, submitBankFetch } from './bank.js';
+import { submitInvoice } from './invoices.js';
 import { submitImportMapping, submitImportRule } from './importer.js';
 import { submitReceipt, submitReceiptBook, submitReceiptLink } from './receipts.js';
 import { submitTxExpense, submitTxOther, submitTxPrivate, submitTxVat } from './transactions.js';
@@ -43,10 +44,19 @@ function submitSettings(form, ctx) {
   const reservePct = Number(form.get('reservePct'));
   if (!Number.isInteger(payDays) || payDays < 0 || payDays > 365) return { error: 'De betaaltermijn is een heel aantal dagen tussen 0 en 365.' };
   if (!Number.isInteger(reservePct) || reservePct < 0 || reservePct > 100) return { error: 'Het percentage om opzij te zetten is een heel getal tussen 0 en 100.' };
+  const email = form.get('email');
+  if (email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'Controleer het e-mailadres van je bedrijf.' };
+  const iban = form.get('iban').replace(/\s+/g, '').toUpperCase();
+  if (iban !== '' && !/^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/.test(iban)) return { error: 'Controleer je IBAN. Een Nederlands IBAN begint met NL en heeft 18 tekens.' };
   Object.assign(ctx.data.company, {
     name: form.get('name'),
     kvk: form.get('kvk'),
     btw: form.get('btw'),
+    street: form.get('street'),
+    city: form.get('city'),
+    email,
+    iban,
+    invoiceNote: form.get('invoiceNote'),
     payDays,
     reservePct,
     kor: form.has('kor'),
@@ -211,6 +221,8 @@ function submitContact(form, ctx) {
     kvk: form.get('kvk'),
     btw: form.get('btw'),
     email: form.get('email'),
+    address: form.get('address'),
+    city: form.get('city'),
     note: form.get('note'),
   });
   return { message: old ? 'Contact gewijzigd' : 'Contact toegevoegd' };
@@ -282,6 +294,7 @@ const CORE_HANDLERS = {
   welcome: submitWelcome,
   settings: submitSettings,
   inc: submitSale,
+  invoice: submitInvoice,
   exp: submitExpense,
   rec: submitRecurring,
   contact: submitContact,

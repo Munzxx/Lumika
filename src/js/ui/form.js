@@ -18,6 +18,18 @@ export const FIELD_LIMITS = {
   desc: MAX_TEXT.description,
   note: MAX_TEXT.note,
   match: MAX_TEXT.short,
+  street: 120,
+  city: 80,
+  iban: 40,
+  invoiceNote: MAX_TEXT.note,
+  address: 120,
+  buyerAddress: 120,
+  buyerCity: 80,
+  buyerEmail: 120,
+  buyerBtw: 40,
+  line_desc: MAX_TEXT.description,
+  line_qty: 12,
+  line_unit: 20,
 };
 const DEFAULT_LIMIT = 300;
 
@@ -29,5 +41,7 @@ export function readForm(formElement) {
   return {
     get: (name) => String(data.get(name) ?? '').trim().slice(0, limitFor(name)),
     has: (name) => data.get(name) !== null,
+    /** All values of a field that occurs more than once, such as the lines of an invoice. */
+    all: (name) => data.getAll(name).map((value) => String(value).trim().slice(0, limitFor(name))),
   };
 }

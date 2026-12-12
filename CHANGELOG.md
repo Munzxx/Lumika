@@ -1,5 +1,34 @@
 # Wijzigingen
 
+## 8.0.0 (2026-12-13)
+
+Nieuw: **facturen**. Een factuur is een gewone verkoop met regels, dus je omzet, btw en balans kloppen zonder dat er iets dubbel telt. Schema 8: zie hieronder.
+
+### Nieuw
+
+- **Nieuwe factuur** (menu *Facturen*; op je telefoon via de plusknop): klant met adres en e-mailadres, regels met omschrijving, aantal (ook 1,5) en prijs, btw-tarief, factuurdatum, leverdatum, een opmerking en *Al betaald*. Het totaal staat meteen onder het formulier. Een bekende klant vult zijn adres vanzelf in en het adres wordt bij *Contacten* bewaard.
+- **De factuur zelf**: je ziet hem zoals hij op papier komt, met **PDF opslaan**, **Delen** (deelmenu van je telefoon, bijvoorbeeld om hem zelf te mailen of appen), **Afdrukken**, *Wijzig* en *Markeer als betaald*. De PDF is een los bestand van een paar kilobytes, zonder dat er iets naar een server gaat.
+- **Wat erop staat** volgens de eisen van de Belastingdienst: je naam en adres, btw- en KvK-nummer, de klant met adres, factuurdatum, leverdatum, doorlopend en uniek factuurnummer, omschrijving en aantal, bedrag zonder btw, tarief en btw-bedrag. Er staan ook het IBAN, de vervaldatum en het betaalverzoek. Heb je de **KOR**, dan staat er geen btw op en wel de vermelding dat je de kleineondernemersregeling toepast.
+- **Waarschuwing** als er gegevens ontbreken die op een factuur horen (naam, adres, KvK, btw-nummer).
+- **Instellingen**: straat, postcode en plaats, e-mailadres, IBAN en een vaste tekst onderaan elke factuur. **Contacten** hebben nu een adres.
+- Factuurnummers zijn uniek: een nummer dat al bestaat wordt geweigerd. Een factuur verwijderen of wijzigen doe je via *Verkopen* of de factuur zelf.
+
+### Schema 8
+
+Een verkoop kan een `invoice` hebben, het bedrijf heeft een adres, e-mailadres en IBAN, een contact heeft een adres. Alles is optioneel, dus je bestaande gegevens veranderen niet. Het schema is wel omhoog gegaan, zodat een oudere versie van Lumika deze gegevens weigert in plaats van de factuurregels bij het opslaan stilletjes te laten vallen.
+
+### Technisch
+
+- `domain/invoice.js` (bedragen, model, controle) en `pdf/` (een eigen kleine PDF-schrijver in plaats van een bibliotheek: `writer.js`, `metrics.js`, `invoice.js`). Het scherm en de PDF tekenen uit hetzelfde model.
+- Pagina's kunnen nu een onderdeel na de schuine streep hebben (`#factuur/ID`).
+- **Tests:** 31 nieuwe unit-tests (442 in totaal) en 37 nieuwe e2e-controles (maken, regelfouten, PDF-download, wijzigen, nummering, KOR, telefoon, instellingen).
+
+### Bewust nog niet
+
+- **De factuur mailen vanuit Lumika via Gmail** (8.1): daarvoor is een Google-toestemming nodig om te mogen versturen.
+- Offertes, creditnota's als aparte soort, meerdere btw-tarieven op één factuur (nu één tarief per factuur) en een eigen logo.
+- Het nummer van een verwijderde nieuwste factuur komt weer vrij; stuur je een factuur al naar een klant, wijzig of verwijder hem dan liever niet.
+
 ## 7.2.0 (2026-12-12)
 
 Verbeteringen op de rapporten en het dashboard. Geen nieuw schema, geen nieuwe gegevens: alles wordt uit je bestaande boekingen berekend.

@@ -30,6 +30,7 @@ function addSheet() {
     ${file('Kies uit galerij', 'Kies een of meer foto\'s uit je galerij', ' multiple')}
     ${file('Bestand uploaden', 'Kies een afbeelding vanaf dit apparaat', ' multiple')}
     <button class="sheetitem" type="button" data-act="goto-form" data-id="uitgaven"><span><b>Uitgave handmatig</b><small>Voer een kostenpost zelf in</small></span></button>
+    <button class="sheetitem" type="button" data-act="goto-form" data-id="factuur"><span><b>Factuur maken</b><small>Maak een factuur met regels en PDF</small></span></button>
     <button class="sheetitem" type="button" data-act="goto-form" data-id="verkoop"><span><b>Verkoop handmatig</b><small>Voer een verkoop of factuur zelf in</small></span></button></div>`;
 }
 

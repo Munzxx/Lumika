@@ -4,6 +4,7 @@ import { yearOf } from '../core/dates.js';
 /** Interface state that is not stored: current page, year, what is being edited or confirmed. */
 export const state = {
   route: 'overzicht',
+  param: '', // what follows the slash in the address (#factuur/ID): the item a page is about
   year: yearOf(today()),
   edit: null, // id of the item loaded into a form
   confirm: null, // id (or keyword) of a delete that waits for "Ja"

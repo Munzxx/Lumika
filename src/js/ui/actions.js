@@ -6,6 +6,7 @@ import { nowMs, today } from '../core/clock.js';
 import { findById, removeById } from '../core/collections.js';
 import { yearOf } from '../core/dates.js';
 import { buildYearCsv } from '../domain/export.js';
+import { isInvoice } from '../domain/invoice.js';
 import { autoGenerate, generateFor } from '../domain/recurring.js';
 import { allModules } from '../modules/registry.js';
 import { linkReceipt, releaseReceipts, receiptsOf, removeReceipt, unlinkReceipt } from '../domain/receipts.js';
@@ -18,6 +19,7 @@ import { BANK_ACTIONS } from './bank.js';
 import { IMPORT_ACTIONS } from './importer.js';
 import { buildContext } from './context.js';
 import { DASHBOARD_ACTIONS } from './dashboard.js';
+import { INVOICE_ACTIONS } from './invoices.js';
 import { REPORT_ACTIONS } from './report-actions.js';
 import { TX_ACTIONS } from './transactions.js';
 import { VAULT_ACTIONS } from './vault-actions.js';
@@ -161,7 +163,13 @@ const ACTIONS = {
   ...DASHBOARD_ACTIONS,
   ...REPORT_ACTIONS,
   ...VAULT_ACTIONS,
+  ...INVOICE_ACTIONS,
   edit: (id) => {
+    // An invoice is changed on the invoice form, which keeps its lines and the total together.
+    if (isInvoice(findById(store.data.entries, id))) {
+      location.hash = `factuur/${id}`;
+      return;
+    }
     state.edit = id;
     state.confirm = null;
     render();

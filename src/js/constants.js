@@ -7,7 +7,7 @@ export const APP_VERSION = typeof __APP_VERSION__ === 'undefined' ? 'dev' : __AP
  * Shape of the stored data. This is NOT the app version: bump it only when a stored field
  * changes type or meaning, and add a migration in store/schema.js.
  */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export const STORAGE_KEY = 'lumika.data';
 export const LEGACY_STORAGE_KEY = 'lumika.v1';
@@ -64,6 +64,9 @@ export const MAX_CENTS = 1_000_000_000_000;
 export const MAX_KM100 = 10_000_000;
 /** Largest millisecond timestamp a JavaScript Date can hold. Timestamps are not amounts. */
 export const MAX_TIMESTAMP = 8_640_000_000_000_000;
+
+/** Limits of an invoice: lines per invoice and the quantity (in hundredths) of one line. */
+export const INVOICE_LIMITS = { lines: 60, qty100: 99_999_999 };
 
 export const MAX_TEXT = { name: 120, party: 120, description: 300, number: 40, note: 300, category: 60, short: 60, source: 120, ref: 60 };
 

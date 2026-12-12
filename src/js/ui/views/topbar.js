@@ -12,7 +12,7 @@ export function menuModel(ctx) {
   const modules = enabledModules(ctx.data).filter((m) => m.nav);
   return [
     { label: 'Dashboard', route: 'overzicht' },
-    { label: 'Facturen', items: [['verkoop', 'Verkopen']] },
+    { label: 'Facturen', items: [['verkoop', 'Verkopen'], ['factuur', 'Nieuwe factuur']] },
     { label: 'Kosten', items: [['uitgaven', 'Uitgaven'], ['bonnen', 'Bonnen'], ['terugkerend', 'Terugkerend']] },
     ...modules.map((m) => ({ label: m.nav.label, route: m.nav.id })),
     { label: 'Bank', items: [['bank', 'Transacties'], ['import', 'Importeren'], ['prive', 'Privé']] },

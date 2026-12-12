@@ -1,4 +1,4 @@
-// The shape of stored data (schema version 7), the migrations from versions 1 to 6, and validation.
+// The shape of stored data (schema version 8), the migrations from versions 1 to 7, and validation.
 // Anything that comes from storage or from a backup file passes through parseData() before use.
 
 import {
@@ -6,6 +6,7 @@ import {
   BASE_CATEGORIES,
   CONTACT_TYPES,
   IMPORT_RULE_ACTIONS,
+  INVOICE_LIMITS,
   MAX_TEXT,
   PRIVATE_DIRECTIONS,
   RECURRING_STEPS,
@@ -32,6 +33,11 @@ export function defaultData() {
       name: '',
       kvk: '',
       btw: '',
+      street: '',
+      city: '',
+      email: '',
+      iban: '',
+      invoiceNote: '',
       kor: false,
       payDays: 14,
       autoNumber: true,
@@ -196,8 +202,18 @@ function migrateV6(old) {
   return { ...old, schemaVersion: 7, opening: defaultOpening(), vatPayments: [] };
 }
 
+/**
+ * Version 8 adds invoices: a sale can carry an `invoice` (lines, the customer's address as it was on the invoice),
+ * the business has an address, e-mail and IBAN for the invoice, and a contact has an address. All of them are
+ * optional, so nothing in older data changes. The version is raised so that an older Lumika refuses these data
+ * instead of silently dropping the invoice lines when it saves.
+ */
+function migrateV7(old) {
+  return { ...old, schemaVersion: 8 };
+}
+
 /** Each step brings data of one version up to the next. */
-const MIGRATION_STEPS = { 2: migrateV2, 3: migrateV3, 4: migrateV4, 5: migrateV5, 6: migrateV6 };
+const MIGRATION_STEPS = { 2: migrateV2, 3: migrateV3, 4: migrateV4, 5: migrateV5, 6: migrateV6, 7: migrateV7 };
 
 /** Brings stored data of any supported version up to the current schema, or throws. */
 export function migrate(raw) {
@@ -227,6 +243,11 @@ function readCompany(raw, path) {
     name: string(c.name, `${path}.name`, MAX_TEXT.name),
     kvk: string(c.kvk, `${path}.kvk`, 40),
     btw: string(c.btw, `${path}.btw`, 40),
+    street: string(c.street, `${path}.street`, 120),
+    city: string(c.city, `${path}.city`, 80),
+    email: string(c.email, `${path}.email`, 120),
+    iban: string(c.iban, `${path}.iban`, 40),
+    invoiceNote: string(c.invoiceNote, `${path}.invoiceNote`, MAX_TEXT.note),
     kor: c.kor === undefined ? false : bool(c.kor, `${path}.kor`),
     payDays: c.payDays === undefined ? 14 : int(c.payDays, `${path}.payDays`, { min: 0, max: 365 }),
     autoNumber: c.autoNumber === undefined ? true : bool(c.autoNumber, `${path}.autoNumber`),
@@ -247,6 +268,8 @@ function readContact(raw, path) {
     kvk: string(c.kvk, `${path}.kvk`, 40),
     btw: string(c.btw, `${path}.btw`, 40),
     email: string(c.email, `${path}.email`, 120),
+    address: string(c.address, `${path}.address`, 120),
+    city: string(c.city, `${path}.city`, 80),
     note: string(c.note, `${path}.note`, MAX_TEXT.note),
   };
 }
@@ -284,6 +307,7 @@ function readEntry(raw, path) {
     clean.due = date(e.due, `${path}.due`, { optional: true });
     const ref = string(e.ref, `${path}.ref`, MAX_TEXT.ref);
     if (ref) clean.ref = ref;
+    if (e.invoice !== undefined) clean.invoice = readInvoice(e.invoice, `${path}.invoice`);
   } else {
     clean.cat = string(e.cat, `${path}.cat`, MAX_TEXT.category) || 'Overig';
     clean.bizPct = e.bizPct === undefined ? 100 : int(e.bizPct, `${path}.bizPct`, { min: 1, max: 100 });
@@ -295,6 +319,36 @@ function readEntry(raw, path) {
     if (e.auto !== undefined) clean.auto = bool(e.auto, `${path}.auto`);
     if (e.foreign !== undefined) clean.foreign = bool(e.foreign, `${path}.foreign`);
   }
+  return clean;
+}
+
+/** What makes a sale an invoice: the lines, the delivery date, the customer as printed, and when it was e-mailed. */
+function readInvoice(raw, path) {
+  const inv = object(raw, path);
+  const lines = array(inv.lines, `${path}.lines`, INVOICE_LIMITS.lines).map((value, i) => {
+    const line = object(value, `${path}.lines[${i}]`);
+    return {
+      desc: string(line.desc, `${path}.lines[${i}].desc`, MAX_TEXT.description),
+      qty100: int(line.qty100, `${path}.lines[${i}].qty100`, { min: 1, max: INVOICE_LIMITS.qty100 }),
+      unit: int(line.unit, `${path}.lines[${i}].unit`),
+    };
+  });
+  if (lines.length === 0) throw new DataError(`${path}.lines: een factuur heeft minstens één regel`);
+  const buyer = object(inv.buyer ?? {}, `${path}.buyer`);
+  const clean = {
+    delivery: date(inv.delivery, `${path}.delivery`, { optional: true }),
+    buyer: {
+      address: string(buyer.address, `${path}.buyer.address`, 120),
+      city: string(buyer.city, `${path}.buyer.city`, 80),
+      email: string(buyer.email, `${path}.buyer.email`, 120),
+      btw: string(buyer.btw, `${path}.buyer.btw`, 40),
+    },
+    lines,
+  };
+  const note = string(inv.note, `${path}.note`, MAX_TEXT.note);
+  if (note) clean.note = note;
+  const sentAt = timestamp(inv.sentAt, `${path}.sentAt`);
+  if (sentAt) clean.sentAt = sentAt;
   return clean;
 }
 

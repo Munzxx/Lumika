@@ -16,8 +16,13 @@ export async function saveFile(filename, text, mime) {
   } catch (error) {
     if (error?.code === 'declined') return 'declined';
   }
+  return downloadBlob(filename, new Blob([text], { type: mime }));
+}
+
+/** Starts a normal browser download of a blob. */
+function downloadBlob(filename, blob) {
   try {
-    const url = URL.createObjectURL(new Blob([text], { type: mime }));
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.download = filename;
@@ -29,4 +34,26 @@ export async function saveFile(filename, text, mime) {
   } catch {
     return 'failed';
   }
+}
+
+/**
+ * Like saveFile, for a binary file such as a PDF. Inside the artifact viewer it is offered as a blob; where that is
+ * not accepted, or anywhere else, it is a normal browser download.
+ * @returns {Promise<'saved'|'declined'|'failed'>}
+ */
+export async function saveBytes(filename, bytes, mime) {
+  const blob = new Blob([bytes], { type: mime });
+  try {
+    const claude = globalThis.claude;
+    if (claude?.use) {
+      const downloads = await claude.use('downloads');
+      if (downloads) {
+        await downloads.save({ filename, data: blob });
+        return 'saved';
+      }
+    }
+  } catch (error) {
+    if (error?.code === 'declined') return 'declined';
+  }
+  return downloadBlob(filename, blob);
 }
