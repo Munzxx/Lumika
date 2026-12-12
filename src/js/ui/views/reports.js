@@ -5,7 +5,7 @@
 import { formatDate, monthIndexOf, yearOf } from '../../core/dates.js';
 import { esc } from '../../core/escape.js';
 import { formatMoney, formatPlain } from '../../core/money.js';
-import { balanceAt, bankControl, periodsOf, profitAndLossReport, REPORT_KINDS } from '../../domain/reports.js';
+import { balanceAt, bankControl, periodsOf, profitAndLossReport, REPORT_KINDS, rowDepths } from '../../domain/reports.js';
 import { extraCostsOf } from '../../modules/registry.js';
 import { dateField, findEdit, formActions, head, moneyField, opt, selectField, textField, acts, emptyRow } from '../components/html.js';
 
@@ -24,11 +24,22 @@ function selectedIndex(ctx, periods) {
   return periods.length - 1;
 }
 
+/** The comparison with last year is offered for month and quarter columns, once there are bookings in last year. */
+function canCompare(ctx) {
+  if (ctx.state.report.kind === 'year') return false;
+  const from = `${ctx.year - 1}-01-01`;
+  const to = `${ctx.year - 1}-12-31`;
+  return ctx.data.entries.some((e) => e.date >= from && e.date <= to);
+}
+
+const comparing = (ctx) => ctx.state.report.compare && canCompare(ctx);
+
 function controls(ctx, periods, picked) {
-  const { kind } = ctx.state.report;
+  const { kind, compare } = ctx.state.report;
   const seg = REPORT_KINDS.map(([id, label]) => `<button type="button" data-act="rep-kind" data-id="${id}" aria-pressed="${kind === id}">${label}</button>`).join('');
   const chips = periods.map((p, i) => `<button type="button" data-act="rep-sel" data-id="${i}" aria-pressed="${i === picked}">${esc(p.short)}</button>`).join('');
-  return `<div class="repbar"><div class="seg" role="group" aria-label="Soort periode">${seg}</div><div class="seg repsel" role="group" aria-label="Periode">${chips}</div></div>`;
+  const toggle = canCompare(ctx) ? `<div class="seg" role="group" aria-label="Vergelijking"><button type="button" data-act="rep-compare" aria-pressed="${Boolean(compare)}">Vergelijk met ${ctx.year - 1}</button></div>` : '';
+  return `<div class="repbar"><div class="seg" role="group" aria-label="Soort periode">${seg}</div><div class="seg repsel" role="group" aria-label="Periode">${chips}</div>${toggle}</div>`;
 }
 
 /**
@@ -42,15 +53,23 @@ function table(ctx, periods, rows, { withTotal, caption }) {
     if (value === null) return `<td class="n muted" data-c="${col}">–</td>`;
     return `<td class="n${value < 0 ? ' neg' : ''}${cls}" data-c="${col}">${formatPlain(value)}</td>`;
   };
+  const depthOf = rowDepths(rows);
+  // A row is hidden when any group above it is closed, not only its own parent.
+  const hidden = (r) => {
+    for (let name = r.parent; name; name = depthOf.parents.get(name)) if (closed.has(name)) return true;
+    return false;
+  };
   const body = rows
-    .filter((r) => !r.parent || !closed.has(r.parent))
+    .filter((r) => !hidden(r))
     .map((r) => {
       const open = r.toggle && !closed.has(r.toggle);
       const label = r.toggle
         ? `<button type="button" class="gtoggle" data-act="rep-toggle" data-id="${esc(r.toggle)}" aria-expanded="${open}"><span class="chev${open ? ' open' : ''}">${chevron}</span>${esc(r.label)}</button>`
         : esc(r.label);
       const cells = r.values.map((v, i) => cell(v, i)).join('') + (withTotal ? cell(r.total ?? null, 't') : '');
-      return `<tr class="${[r.tone, r.parent ? 'sub' : '', r.strong ? 'strong' : ''].filter(Boolean).join(' ')}"><th scope="row">${label}</th>${cells}</tr>`;
+      const depth = depthOf.depth(r);
+      const cls = [r.tone, depth ? 'sub' : '', depth > 1 ? 'sub2' : '', r.strong ? 'strong' : ''].filter(Boolean).join(' ');
+      return `<tr class="${cls}"><th scope="row">${label}</th>${cells}</tr>`;
     })
     .join('');
   const heads = periods.map((p, i) => `<th class="n" data-c="${i}" scope="col" title="${esc(p.label)}">${esc(p.short)}</th>`).join('') + (withTotal ? '<th class="n" data-c="t" scope="col">Totaal</th>' : '');
@@ -74,6 +93,17 @@ export function resultaatModel(ctx) {
     ...report.rows.map((r) => ({ label: r.cat, values: r.amounts, total: r.total, parent: 'costs' })),
     { label: 'Resultaat', values: sum('profit'), total: report.total?.profit, tone: 'net' },
   ];
+  if (comparing(ctx)) {
+    // The same months or quarters of last year, below the figures of this year.
+    const before = profitAndLossReport(ctx.data, periodsOf(ctx.year - 1, kind), optionsOf(ctx), { withTotal });
+    const prev = (key) => before.columns.map((c) => c[key]);
+    const label = (name) => `${name} ${ctx.year - 1}`;
+    rows.push(
+      { label: label('Omzet'), values: prev('turnover'), total: before.total?.turnover, tone: 'prev' },
+      { label: label('Kosten'), values: prev('costs'), total: before.total?.costs, tone: 'prev' },
+      { label: label('Resultaat'), values: prev('profit'), total: before.total?.profit, tone: 'prev' },
+    );
+  }
   const empty = report.columns.every((c) => c.turnover === 0 && c.costs === 0);
   return { periods, rows, withTotal, empty, title: 'Winst- en verliesrekening', file: 'winst-en-verlies' };
 }
@@ -91,8 +121,8 @@ export function viewResultaat(ctx) {
 }
 
 /** Rows of the balance sheet for the given balances (null = before the opening balance). */
-function balanceRows(balances) {
-  const pick = (get) => balances.map((b) => (b && !b.beforeOpening ? get(b) : null));
+function balanceRows(balances, previous = null) {
+  const pick = (get, list = balances) => list.map((b) => (b && !b.beforeOpening ? get(b) : null));
   const anyNonZero = (values) => values.some((v) => v !== null && v !== 0);
   const optional = (label, values, parent) => (anyNonZero(values) ? [{ label, values, parent }] : []);
   const vatReceivable = pick((b) => b.assets.vatReceivable);
@@ -101,13 +131,17 @@ function balanceRows(balances) {
   const vatPayable = pick((b) => b.liabilities.vatPayable);
   const debts = pick((b) => b.liabilities.debts);
   const payables = pick((b) => b.liabilities.payables);
-  return [
+  // Vlottende activa: what turns into cash within a year (bank, open invoices, btw, other receivables).
+  // Vaste activa: what stays in the business (kept as entered in the opening balance).
+  const current = pick((b) => b.assets.bank + b.assets.receivables + b.assets.vatReceivable + b.assets.otherReceivables);
+  const rows = [
     { label: 'Activa', values: pick((b) => b.assets.total), strong: true, toggle: 'assets' },
-    { label: 'Liquide middelen', values: pick((b) => b.assets.bank), parent: 'assets' },
-    { label: 'Debiteuren (openstaande facturen)', values: pick((b) => b.assets.receivables), parent: 'assets' },
-    ...optional('Te vorderen btw', vatReceivable, 'assets'),
     ...optional('Vaste activa', fixed, 'assets'),
-    ...optional('Overige vorderingen', other, 'assets'),
+    { label: 'Vlottende activa', values: current, parent: 'assets', toggle: 'current' },
+    { label: 'Liquide middelen', values: pick((b) => b.assets.bank), parent: 'current' },
+    { label: 'Debiteuren (openstaande facturen)', values: pick((b) => b.assets.receivables), parent: 'current' },
+    ...optional('Te vorderen btw', vatReceivable, 'current'),
+    ...optional('Overige vorderingen', other, 'current'),
     { label: 'Passiva', values: pick((b) => b.liabilities.total), strong: true, toggle: 'liab' },
     { label: 'Eigen vermogen', values: pick((b) => b.liabilities.equity.total), parent: 'liab', toggle: 'equity' },
     { label: 'Vermogen bij de start', values: pick((b) => b.liabilities.equity.opening), parent: 'equity' },
@@ -118,6 +152,14 @@ function balanceRows(balances) {
     ...optional('Crediteuren (uitgaven nog te betalen)', payables, 'liab'),
     ...optional('Leningen en overige schulden', debts, 'liab'),
   ];
+  if (previous) {
+    // The same period ends of last year: cash and equity, the two figures worth comparing.
+    rows.push(
+      { label: `Liquide middelen ${previous.year}`, values: pick((b) => b.assets.bank, previous.balances), tone: 'prev' },
+      { label: `Eigen vermogen ${previous.year}`, values: pick((b) => b.liabilities.equity.total, previous.balances), tone: 'prev' },
+    );
+  }
+  return rows;
 }
 
 function bankControlHtml(ctx, end, balance) {
@@ -138,7 +180,10 @@ function bankControlHtml(ctx, end, balance) {
 export function balansModel(ctx) {
   const periods = periodsOf(ctx.year, ctx.state.report.kind);
   const balances = periods.map((p) => balanceAt(ctx.data, p.to, optionsOf(ctx)));
-  return { periods, balances, rows: balanceRows(balances), withTotal: false, title: 'Balans', file: 'balans' };
+  const previous = comparing(ctx)
+    ? { year: ctx.year - 1, balances: periodsOf(ctx.year - 1, ctx.state.report.kind).map((p) => balanceAt(ctx.data, p.to, optionsOf(ctx))) }
+    : null;
+  return { periods, balances, rows: balanceRows(balances, previous), withTotal: false, title: 'Balans', file: 'balans' };
 }
 
 export function viewBalans(ctx) {

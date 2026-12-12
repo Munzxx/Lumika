@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { calcYear } from '../../src/js/domain/ledger.js';
-import { balanceAt, bankControl, paidOn, periodsOf, profitAndLoss, profitAndLossReport, reportRows } from '../../src/js/domain/reports.js';
+import { balanceAt, bankControl, paidOn, periodsOf, profitAndLoss, profitAndLossReport, reportRows, rowDepths } from '../../src/js/domain/reports.js';
 import { linkExpense, markOther, markVat, releaseVatLine, unlinkLine, vatPaymentOf } from '../../src/js/domain/bank-lines.js';
 import { buildCsv, csvMoney, csvText } from '../../src/js/domain/csv.js';
 import { extraCostsOf } from '../../src/js/modules/registry.js';
@@ -319,6 +319,27 @@ describe('report CSV', () => {
     assert.deepEqual(out[2], ['  =Kosten', '', '50,00', '50,00']);
     assert.deepEqual(reportRows('=X', periods, [], false, { text: csvText, money: csvMoney })[0][0], "'=X"); // a title that looks like a formula is neutralised
     assert.equal(buildCsv(out).split('\r\n').length, 3);
+  });
+  test('nested groups are indented one level per group above them', () => {
+    const nested = [
+      { label: 'Activa', values: [1], toggle: 'assets' },
+      { label: 'Vlottend', values: [1], parent: 'assets', toggle: 'current' },
+      { label: 'Bank', values: [1], parent: 'current' },
+      { label: 'Passiva', values: [1] },
+    ];
+    const out = reportRows('Balans', [{ label: 'dec' }], nested, false, { text: csvText, money: csvMoney });
+    assert.deepEqual(out.slice(1).map((r) => r[0]), ['Activa', '  Vlottend', '    Bank', 'Passiva']);
+  });
+  test('rowDepths gives the group above each group and counts the levels', () => {
+    const nested = [
+      { label: 'A', values: [], toggle: 'a' },
+      { label: 'B', values: [], parent: 'a', toggle: 'b' },
+      { label: 'C', values: [], parent: 'b' },
+    ];
+    const { parents, depth } = rowDepths(nested);
+    assert.equal(parents.get('b'), 'a');
+    assert.equal(parents.get('a'), undefined);
+    assert.deepEqual(nested.map(depth), [0, 1, 2]);
   });
   test('without a total column there are no total cells', () => {
     const out = reportRows('Balans', periods, rows, false, { text: csvText, money: csvMoney });

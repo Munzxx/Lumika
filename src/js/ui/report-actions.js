@@ -30,6 +30,10 @@ export const REPORT_ACTIONS = {
     state.report.sel = Number(index);
     render();
   },
+  'rep-compare': () => {
+    state.report.compare = !state.report.compare;
+    render();
+  },
   'rep-toggle': (group) => {
     const { closed } = state.report;
     if (closed.has(group)) closed.delete(group);

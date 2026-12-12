@@ -187,14 +187,29 @@ export function bankControl(data, asOf, cash) {
 }
 
 /**
+ * The nesting of report rows. A row with `toggle` names a group; a row with `parent` belongs to the group of that name.
+ * `parents` maps a group name to the group above it, `depth(row)` counts the groups above a row (0 = top level).
+ */
+export function rowDepths(rows) {
+  const parents = new Map(rows.filter((r) => r.toggle).map((r) => [r.toggle, r.parent]));
+  const depth = (row) => {
+    let n = 0;
+    for (let name = row.parent; name; name = parents.get(name)) n += 1;
+    return n;
+  };
+  return { parents, depth };
+}
+
+/**
  * A report table as CSV rows: a header with the period labels (and "Totaal"), then one row per line.
  * A row is {label, values, total?, parent?}; a missing figure (null) stays empty, and lines that belong to a
  * group are indented. Amounts are decimal text ('1234,56'), the same as the other exports.
  */
 export function reportRows(title, periods, rows, withTotal, { text, money }) {
   const header = [text(title), ...periods.map((p) => text(p.label)), ...(withTotal ? [text('Totaal')] : [])];
+  const { depth } = rowDepths(rows);
   const body = rows.map((r) => [
-    text(`${r.parent ? '  ' : ''}${r.label}`),
+    text(`${'  '.repeat(depth(r))}${r.label}`),
     ...r.values.map((v) => (v === null ? '' : money(v))),
     ...(withTotal ? [r.total === undefined || r.total === null ? '' : money(r.total)] : []),
   ]);

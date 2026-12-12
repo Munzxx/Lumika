@@ -176,22 +176,43 @@ function categoriesWidget(ctx) {
   return card('categories', 'Kosten per soort', body);
 }
 
-/** A compact result tile: the year's result, the running quarter and (with an opening balance) the equity. */
+/** A compact result tile: the year's result and the running quarter. */
 function resultWidget(ctx) {
   const { calc, data } = ctx;
   const options = { kor: ctx.kor, extraCosts: (entry) => extraCostsOf(data, entry) };
   const month = Number(ctx.today.slice(5, 7)) - 1;
   const quarter = calc.year === yearOf(ctx.today) ? periodsOf(calc.year, 'quarter')[Math.floor(month / 3)] : null;
   const quarterResult = quarter ? profitAndLoss(data, quarter.from, quarter.to, options).profit : null;
-  const end = calc.year === yearOf(ctx.today) ? ctx.today : `${calc.year}-12-31`;
-  const balance = data.opening.date ? balanceAt(data, end, options) : null;
-  const equity = balance && !balance.beforeOpening ? balance.liabilities.equity.total : null;
   const stats = [
     stat(`Resultaat ${calc.year}`, `<span class="${calc.profit < 0 ? 'neg' : ''}">${formatMoney(calc.profit)}</span>`, `omzet ${formatMoney(calc.turnover)}, kosten ${formatMoney(calc.costs)}`),
     quarterResult === null ? '' : stat('Dit kwartaal', `<span class="${quarterResult < 0 ? 'neg' : ''}">${formatMoney(quarterResult)}</span>`),
-    equity === null ? '' : stat('Eigen vermogen', formatMoney(equity), balance ? `per ${formatDate(end)}` : ''),
   ].join('');
-  return card('result', 'Resultaat', `<div class="wstats">${stats}</div><div class="btnrow">${to('resultaat', 'Winst en verlies')}${to('balans', 'Balans')}</div>`);
+  return card('result', 'Resultaat', `<div class="wstats">${stats}</div><div class="btnrow">${to('resultaat', 'Winst en verlies')}</div>`);
+}
+
+/**
+ * A compact balance tile: cash, what is still to be received and paid, btw and the equity, on today (this year)
+ * or on the last day of the year shown. Only with an opening balance; without one there is no balance to show.
+ */
+function balanceWidget(ctx) {
+  const { calc, data } = ctx;
+  if (!data.opening.date) return '';
+  const options = { kor: ctx.kor, extraCosts: (entry) => extraCostsOf(data, entry) };
+  const end = calc.year === yearOf(ctx.today) ? ctx.today : `${calc.year}-12-31`;
+  const balance = balanceAt(data, end, options);
+  if (balance.beforeOpening) return '';
+  const { assets, liabilities } = balance;
+  const vat = liabilities.vatPayable > 0
+    ? stat('Btw te betalen', formatMoney(liabilities.vatPayable))
+    : assets.vatReceivable > 0 ? stat('Btw te vorderen', formatMoney(assets.vatReceivable)) : '';
+  const stats = [
+    stat('Liquide middelen', `<span class="${assets.bank < 0 ? 'neg' : ''}">${formatMoney(assets.bank)}</span>`, `per ${formatDate(end)}`),
+    assets.receivables > 0 ? stat('Nog te ontvangen', formatMoney(assets.receivables), 'openstaande verkopen') : '',
+    liabilities.payables > 0 ? stat('Nog te betalen', formatMoney(liabilities.payables), 'uitgaven') : '',
+    vat,
+    stat('Eigen vermogen', `<span class="${liabilities.equity.total < 0 ? 'neg' : ''}">${formatMoney(liabilities.equity.total)}</span>`),
+  ].join('');
+  return card('balance', 'Balans', `<div class="wstats">${stats}</div><div class="btnrow">${to('balans', 'Balans')}${to('beginbalans', 'Beginbalans en btw')}</div>`);
 }
 
 /**
@@ -221,6 +242,7 @@ export const WIDGETS = [
   { id: 'summary', group: 'now', title: 'Kerncijfers', render: summaryWidget },
   { id: 'attention', group: 'now', title: 'Aandachtspunten', render: (ctx) => card('attention', 'Aandachtspunten', attentionList(attentionItems(ctx)), { wide: true }) },
   { id: 'result', group: 'now', title: 'Resultaat', render: resultWidget },
+  { id: 'balance', group: 'now', title: 'Balans', render: balanceWidget },
   { id: 'tax', group: 'money', title: 'KOR-grens of btw per kwartaal', render: (ctx) => (ctx.kor ? korWidget(ctx) : vatWidget(ctx)) },
   { id: 'quarters', group: 'money', title: 'Omzet en onkosten per kwartaal', render: quartersWidget },
   { id: 'costs', group: 'details', title: 'Kosten overzicht', render: costsWidget },

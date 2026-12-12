@@ -965,6 +965,58 @@ function sameFigures(name, actual, expected, tolerance) {
     await balDl.saveAs(join(tmp, 'balans.csv'));
     check('balans-csv heeft Activa en Passiva', /\r\nActiva;/.test(readFileSync(join(tmp, 'balans.csv'), 'utf8')) && /\r\nPassiva;/.test(readFileSync(join(tmp, 'balans.csv'), 'utf8')));
     check('afdrukknop aanwezig', (await page.locator('[data-act=rep-print]').count()) === 1);
+
+    // vlottende activa and nested groups (7.2)
+    await go(page, 'balans');
+    eq('balans: vlottende activa = activa zonder vaste activa', await cellText(page, 'Vlottende activa', '11'), await cellText(page, 'Activa', '11'));
+    check('balans: geen vaste activa zonder bedrag', (await page.locator('table.rep tbody tr', { hasText: 'Vaste activa' }).count()) === 0);
+    await page.click('[data-act=rep-toggle][data-id=current]');
+    eq('balans: vlottende activa inklappen verbergt liquide middelen', await page.locator('table.rep tbody tr', { hasText: 'Liquide middelen' }).count(), 0);
+    await page.click('[data-act=rep-toggle][data-id=current]');
+    await page.click('[data-act=rep-toggle][data-id=assets]');
+    eq('balans: activa inklappen verbergt alles eronder', await page.locator('table.rep tbody tr', { hasText: /Vlottende activa|Liquide middelen|Debiteuren/ }).count(), 0);
+    await page.click('[data-act=rep-toggle][data-id=assets]');
+    check('balans: activa weer open', (await page.locator('table.rep tbody tr', { hasText: 'Liquide middelen' }).count()) === 1);
+    const nestedCsv = await (async () => {
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=rep-csv]')]);
+      await dl.saveAs(join(tmp, 'balans2.csv'));
+      return readFileSync(join(tmp, 'balans2.csv'), 'utf8');
+    })();
+    check('balans-csv: liquide middelen twee niveaus ingesprongen', nestedCsv.includes('\r\n    Liquide middelen;'));
+    check('rapport: geen vergelijking zonder boekingen vorig jaar', (await page.locator('[data-act=rep-compare]').count()) === 0);
+
+    // balance tile on the dashboard
+    await go(page, 'overzicht');
+    const tile = flat(await page.locator('[data-widget=balance]').innerText()).toLowerCase(); // labels are shown in capitals by the style
+    check('dashboard: balanstegel met liquide middelen en eigen vermogen', tile.includes('liquide middelen') && tile.includes('eigen vermogen'), tile);
+    check('dashboard: balanstegel linkt naar de balans', (await page.locator('[data-widget=balance] a[href="#balans"]').count()) === 1);
+    await context.close();
+  }
+
+  // comparison with last year, and no balance tile without an opening balance
+  {
+    const earlier = { ...seed, entries: [...seed.entries, sale('s0', '2025-03-05', 800_00, { status: 'paid', paidDate: '2025-03-10' })] };
+    const initEarlier = `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', ${JSON.stringify(JSON.stringify({ ...earlier, opening: { date: '2025-01-01', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 } }))});`;
+    const { context, page } = await open({ init: initEarlier });
+    await go(page, 'resultaat');
+    check('vergelijking: knop met vorig jaar', flat(await page.locator('[data-act=rep-compare]').innerText()) === 'Vergelijk met 2025');
+    eq('vergelijking: standaard uit', await page.locator('table.rep tbody tr', { hasText: 'Omzet 2025' }).count(), 0);
+    await page.click('[data-act=rep-compare]');
+    eq('vergelijking: omzet maart 2025', await cellText(page, 'Omzet 2025', '2'), '800,00');
+    eq('vergelijking: omzet maart 2026 blijft apart', await cellText(page, 'Omzet', '2'), '0,00');
+    eq('vergelijking: resultaat 2025 totaal', await cellText(page, 'Resultaat 2025', 't'), '800,00');
+    await page.click('[data-act=rep-kind][data-id=year]');
+    eq('vergelijking: niet bij jaarweergave', await page.locator('[data-act=rep-compare]').count(), 0);
+    await page.click('[data-act=rep-kind][data-id=month]');
+    await go(page, 'balans');
+    check('vergelijking: balans toont liquide middelen en eigen vermogen vorig jaar', (await page.locator('table.rep tbody tr', { hasText: 'Eigen vermogen 2025' }).count()) === 1 && (await page.locator('table.rep tbody tr', { hasText: 'Liquide middelen 2025' }).count()) === 1);
+    eq('vergelijking: liquide middelen eind maart 2025', await cellText(page, 'Liquide middelen 2025', '2'), '968,00');
+    await context.close();
+  }
+  {
+    const { context, page } = await open({ init });
+    await go(page, 'overzicht');
+    eq('dashboard: geen balanstegel zonder beginbalans', await page.locator('[data-widget=balance]').count(), 0);
     await context.close();
   }
 

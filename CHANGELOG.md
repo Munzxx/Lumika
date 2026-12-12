@@ -1,5 +1,29 @@
 # Wijzigingen
 
+## 7.2.0 (2026-12-12)
+
+Verbeteringen op de rapporten en het dashboard. Geen nieuw schema, geen nieuwe gegevens: alles wordt uit je bestaande boekingen berekend.
+
+### Nieuw
+
+- **Vergelijken met vorig jaar**: bij Maand en Kwartaal verschijnt de knop *Vergelijk met [vorig jaar]* zodra er boekingen in vorig jaar staan. Bij de winst- en verliesrekening komen er regels onder met omzet, kosten en resultaat van dezelfde periodes vorig jaar; bij de balans de liquide middelen en het eigen vermogen aan het einde van die periodes. De weergave per jaar toont al drie jaar naast elkaar, daar is de knop niet nodig. De regels zitten ook in de CSV en de afdruk.
+- **Balans ingedeeld in vaste en vlottende activa**: *Vlottende activa* (liquide middelen, debiteuren, te vorderen btw, overige vorderingen) heeft een eigen subtotaal en klapt in en uit. *Vaste activa* staat apart, en alleen als je in de beginbalans een bedrag hebt ingevuld. Activa blijven gelijk aan passiva.
+- **Balanstegel op het dashboard** (groep *Nu*): liquide middelen, wat je nog te ontvangen en te betalen hebt, btw en eigen vermogen, per vandaag. De tegel verschijnt zodra je een beginbalans hebt ingevuld en je kunt hem net als andere tegels uitzetten. Het eigen vermogen is daarom uit de Resultaattegel verhuisd.
+
+### Verbeterd
+
+- Ingeklapte groepen in de rapporten verbergen nu ook alles daaronder. Daarvoor kon een tweede niveau (zoals *Vermogen bij de start* onder *Eigen vermogen*) weer verschijnen als je de bovenste groep dichtklapte.
+- In de CSV zijn regels op twee niveaus (zoals *Liquide middelen* onder *Vlottende activa*) ingesprongen per niveau.
+
+### Technisch
+
+- `domain/reports.js`: `rowDepths` (nesting van rapportregels, gebruikt door de tabel en de CSV).
+- **Tests:** 2 nieuwe unit-tests (411 in totaal) en 18 nieuwe e2e-controles (vergelijking, geneste groepen, balanstegel).
+
+### Nog open
+
+- Afschrijving van vaste activa en aflossing van leningen blijven zoals je ze invult in de beginbalans; dat vraagt eerst een controle van de fiscale regels.
+
 ## 7.1.0 (2026-12-11)
 
 Verbeteringen op de rapporten van 7.0. Geen nieuw schema: de nieuwe velden zijn optioneel en oudere gegevens blijven ongewijzigd.
