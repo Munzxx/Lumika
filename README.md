@@ -1,6 +1,6 @@
 # Lumika
 
-Boekhouden voor kleine ondernemers, in je browser. Een kern (verkoop, facturen met PDF, uitgaven, terugkerende boekingen, privé-boekingen, contacten, import van webshop- en bankbestanden, btw per kwartaal, KOR-meter, CSV-export) met modules die je per bedrijf aan- of uitzet:
+Boekhouden voor kleine ondernemers, in je browser. Een kern (verkoop, facturen met PDF en mailen via Gmail, uitgaven, terugkerende boekingen, privé-boekingen, contacten, import van webshop- en bankbestanden, btw per kwartaal, KOR-meter, CSV-export) met modules die je per bedrijf aan- of uitzet:
 
 | Module | Voor wie | Wat het toevoegt |
 | --- | --- | --- |

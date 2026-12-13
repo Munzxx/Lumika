@@ -1,8 +1,9 @@
 /* knoppen en invoer */
-input,select{
+input,select,textarea{
   font:inherit;color:var(--ink);background:var(--surface);
   border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%;min-width:0;
 }
+textarea{resize:vertical;line-height:1.45}
 input[type=checkbox],input[type=radio]{width:18px;height:18px;min-height:0;accent-color:var(--brand);flex:none}
 .btn{font:inherit;font-weight:500;min-height:40px;padding:6px 16px;border-radius:6px;cursor:pointer;background:var(--brand);color:var(--brand-ink);border:1px solid var(--brand)}
 .btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}

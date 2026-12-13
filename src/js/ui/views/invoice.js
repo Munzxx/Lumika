@@ -1,7 +1,7 @@
 // The invoice screens: the form to make or change an invoice (#factuur, or #factuur/ID) and the invoice itself with its
 // buttons for PDF and printing (#factuurweergave/ID). The drawing of the page follows the same invoiceModel as the PDF.
 
-import { formatDate } from '../../core/dates.js';
+import { formatDate, todayIso } from '../../core/dates.js';
 import { esc } from '../../core/escape.js';
 import { formatMoney } from '../../core/money.js';
 import { formatIban, formatQuantity, invoiceModel, isInvoice, missingCompanyDetails, paymentText } from '../../domain/invoice.js';
@@ -68,6 +68,24 @@ function sheet(model) {
     <section class="invnotes">${notes}</section></article>`;
 }
 
+/** The window to mail the invoice. The text is the person's to change; nothing is sent before "Versturen". */
+function mailWindow(ctx, entry) {
+  const m = ctx.state.mail;
+  if (!m || m.id !== entry.id) return '';
+  const sent = entry.invoice.sentAt ? `<p class="banner info" role="status"><span>Deze factuur is al verstuurd op ${esc(formatDate(todayIso(new Date(entry.invoice.sentAt))))}. Je kunt hem opnieuw versturen.</span></p>` : '';
+  return `<div class="modal-back noprint" data-act="mail-close"></div>
+    <div class="modal noprint" role="dialog" aria-modal="true" aria-label="Factuur mailen">
+      <div class="modal-head"><h2>Factuur mailen</h2><button class="btn ghost small" type="button" data-act="mail-close"${m.busy ? ' disabled' : ''}>Sluiten</button></div>
+      <div class="modal-body">${sent}
+        <label class="f"><span>Aan</span><input type="email" data-mail="to" value="${esc(m.to)}" maxlength="254" autocomplete="off" placeholder="naam@bedrijf.nl"${m.busy ? ' disabled' : ''}></label>
+        <label class="f"><span>Onderwerp</span><input data-mail="subject" value="${esc(m.subject)}" maxlength="200" autocomplete="off"${m.busy ? ' disabled' : ''}></label>
+        <label class="f"><span>Bericht</span><textarea data-mail="body" rows="9" maxlength="5000"${m.busy ? ' disabled' : ''}>${esc(m.body)}</textarea></label>
+        <p class="muted">De factuur gaat als PDF in de bijlage mee. De mail wordt verstuurd vanaf je eigen Gmail-adres en staat daarna ook in je map Verzonden. De eerste keer vraagt Google om toestemming om te mailen.</p>
+        ${m.error ? `<p class="err" role="alert">${esc(m.error)}</p>` : ''}
+        <div class="actions"><button class="btn" type="button" data-act="mail-send"${m.busy ? ' disabled' : ''}>${m.busy ? 'Bezig met versturen…' : 'Versturen'}</button><button class="btn ghost" type="button" data-act="mail-close"${m.busy ? ' disabled' : ''}>Annuleren</button></div>
+      </div></div>`;
+}
+
 export function viewInvoice(ctx) {
   const entry = ctx.data.entries.find((e) => e.id === ctx.state.param && isInvoice(e));
   if (!entry) {
@@ -77,7 +95,8 @@ export function viewInvoice(ctx) {
   const id = esc(entry.id);
   const canShare = typeof navigator !== 'undefined' && typeof navigator.canShare === 'function';
   const bar = `<div class="btnrow noprint">
-    <button class="btn" type="button" data-act="inv-pdf" data-id="${id}">PDF opslaan</button>
+    <button class="btn" type="button" data-act="inv-mail" data-id="${id}">Mailen</button>
+    <button class="btn ghost" type="button" data-act="inv-pdf" data-id="${id}">PDF opslaan</button>
     ${canShare ? `<button class="btn ghost" type="button" data-act="inv-share" data-id="${id}">Delen</button>` : ''}
     <button class="btn ghost" type="button" data-act="inv-print">Afdrukken</button>
     <a class="btn ghost" href="#factuur/${id}">Wijzig</a>
@@ -85,5 +104,6 @@ export function viewInvoice(ctx) {
     <a class="btn ghost" href="#verkoop">Naar verkopen</a></div>`;
   const missing = missingCompanyDetails(ctx.data.company);
   const warning = missing.length ? `<div class="banner warn noprint" role="status"><span>Op deze factuur ontbreken je ${missing.join(', ')}. Vul ze aan bij <a href="#instellingen">Instellingen</a>.</span></div>` : '';
-  return `${head(ctx, `Factuur ${esc(entry.number)}`, false)}${warning}${bar}${sheet(model)}`;
+  const sentAt = entry.invoice.sentAt ? `<p class="muted noprint">Gemaild op ${esc(formatDate(todayIso(new Date(entry.invoice.sentAt))))}${model.buyer.email ? ` · ${esc(model.buyer.email)}` : ''}</p>` : '';
+  return `${head(ctx, `Factuur ${esc(entry.number)}`, false)}${warning}${bar}${sentAt}${sheet(model)}${mailWindow(ctx, entry)}`;
 }

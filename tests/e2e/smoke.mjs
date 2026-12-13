@@ -1210,6 +1210,149 @@ function sameFigures(name, actual, expected, tolerance) {
   }
 }
 
+// --- 5i. Factuur mailen via Gmail (nagebootste Google en Gmail) ------------------------------------
+{
+  const company = { name: 'Testbedrijf', kvk: '12345678', btw: 'NL000000000B01', street: 'Teststraat 1', city: '1234 AB Teststad', email: 'info@example.com', iban: 'NL00TEST0000000000', invoiceNote: '', kor: false, payDays: 14, autoNumber: true, reservePct: 0, lastBackup: 0, modules: {} };
+  const seed = { schemaVersion: 8, setup: true, demo: false, company, contacts: [], entries: [], recurring: [], bankLines: [], importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {}, opening: { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 } };
+  const initFor = (data) => `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', ${JSON.stringify(JSON.stringify(data))});`;
+
+  /** Made-up Google sign-in (grants `grant`) and a made-up Gmail that answers with `gmail.reply`. Nothing leaves the machine. */
+  async function wireGmail(context, grant) {
+    const gmail = { requests: [], reply: { status: 200, body: { id: 'm1', threadId: 't1' } }, logins: 0 };
+    await context.route('https://accounts.google.com/gsi/client', (route) =>
+      route.fulfill({
+        contentType: 'text/javascript',
+        body: `window.google = { accounts: { oauth2: { initTokenClient: (cfg) => ({ requestAccessToken: () => { window.__logins = (window.__logins || 0) + 1; setTimeout(() => cfg.callback({ access_token: 'mail-token', expires_in: 3600, scope: ${JSON.stringify(grant)} === 'ok' ? cfg.scope : 'openid' }), 20); } }) } } };`,
+      }));
+    await context.route('https://gmail.googleapis.com/**', (route) => {
+      const request = route.request();
+      gmail.requests.push({ url: request.url(), method: request.method(), auth: request.headers().authorization, body: request.postData() });
+      return route.fulfill({ status: gmail.reply.status, contentType: 'application/json', body: JSON.stringify(gmail.reply.body) });
+    });
+    return gmail;
+  }
+  const decode = (raw) => {
+    const text = Buffer.from(raw, 'base64url').toString('latin1');
+    const boundary = /boundary="([^"]+)"/.exec(text)[1];
+    const parts = text.split(`--${boundary}`).slice(1, -1).map((part) => part.replace(/^\r\n/, ''));
+    const body64 = (part) => part.split('\r\n\r\n')[1].replace(/\s+/g, '');
+    return {
+      headers: text.split('\r\n\r\n')[0],
+      text: Buffer.from(body64(parts[0]), 'base64').toString('utf8'),
+      pdf: Buffer.from(body64(parts[1]), 'base64'),
+      pdfHeaders: parts[1].split('\r\n\r\n')[0],
+    };
+  };
+  const makeInvoice = async (page) => {
+    await go(page, 'factuur');
+    await page.fill('[name=party]', 'Klant BV');
+    await page.fill('[name=buyerEmail]', 'klant@example.com');
+    await page.fill('[name=date]', '2026-11-05');
+    const row = page.locator('[data-line]').first();
+    await row.locator('[name=line_desc]').fill('Advies');
+    await row.locator('[name=line_unit]').fill('100,00');
+    await submit(page, 'invoice');
+    await page.waitForTimeout(150);
+  };
+
+  // sending: permission is asked on the first send, the message carries the PDF, the invoice is marked as sent
+  {
+    const { context, page } = await open({ init: initFor(seed) });
+    const gmail = await wireGmail(context, 'ok');
+    await makeInvoice(page);
+    check('mailen: knop Mailen op de factuur', (await page.locator('[data-act=inv-mail]').count()) === 1);
+    check('mailen: nog niet verstuurd, geen verzenddatum', (await page.locator('#view').innerText()).includes('Gemaild op') === false);
+    await page.click('[data-act=inv-mail]');
+    await page.waitForSelector('[data-mail=to]');
+    eq('mailen: adres van de klant is ingevuld', await page.inputValue('[data-mail=to]'), 'klant@example.com');
+    eq('mailen: onderwerp met nummer en bedrijf', await page.inputValue('[data-mail=subject]'), 'Factuur 2026-0001 van Testbedrijf');
+    const body = await page.inputValue('[data-mail=body]');
+    check('mailen: standaardtekst noemt klant, nummer en bedrag', body.includes('Beste Klant BV,') && body.includes('2026-0001') && body.includes('121,00'), body);
+
+    // a wrong address is refused before anything is sent or asked
+    await page.fill('[data-mail=to]', 'geen-adres');
+    await page.click('[data-act=mail-send]');
+    check('mailen: ongeldig adres geeft een fout', flat(await page.locator('.modal .err').innerText()).includes('e-mailadres'));
+    check('mailen: ongeldig adres: niets verstuurd en geen toestemming gevraagd', gmail.requests.length === 0 && (await page.evaluate(() => window.__logins ?? 0)) === 0);
+    await page.fill('[data-mail=to]', 'a@example.com, b@example.com');
+    await page.click('[data-act=mail-send]');
+    check('mailen: twee adressen worden geweigerd', gmail.requests.length === 0 && (await page.locator('.modal .err').count()) === 1);
+
+    await page.fill('[data-mail=to]', 'klant@example.com');
+    await page.fill('[data-mail=subject]', 'Factuur voor café');
+    await page.fill('[data-mail=body]', 'Hallo,\n\nzie de bijlage €.');
+    await page.click('[data-act=mail-send]');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    eq('mailen: toestemming een keer gevraagd', await page.evaluate(() => window.__logins), 1);
+    eq('mailen: een bericht naar Gmail', gmail.requests.length, 1);
+    const sent = gmail.requests[0];
+    check('mailen: POST naar de send-aanroep met het token', sent.method === 'POST' && sent.url === 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send' && sent.auth === 'Bearer mail-token', `${sent.method} ${sent.url} ${sent.auth}`);
+    const message = decode(JSON.parse(sent.body).raw);
+    check('mailen: aan de klant', /^To: klant@example.com$/m.test(message.headers), message.headers);
+    check('mailen: onderwerp met accent is gecodeerd', /^Subject: =\?UTF-8\?B\?/m.test(message.headers) && Buffer.from(/=\?UTF-8\?B\?([^?]+)\?=/.exec(message.headers)[1], 'base64').toString('utf8') === 'Factuur voor café', message.headers);
+    eq('mailen: tekst van het bericht', message.text, 'Hallo,\r\n\r\nzie de bijlage €.');
+    check('mailen: bijlage is de factuur-PDF', message.pdf.subarray(0, 5).toString() === '%PDF-' && message.pdfHeaders.includes('filename="factuur-2026-0001.pdf"'), message.pdfHeaders);
+    check('mailen: PDF bevat het factuurnummer', message.pdf.toString('latin1').toLowerCase().includes('323032362d30303031'));
+    check('mailen: melding na versturen', flat(await page.locator('#toast').innerText()).includes('klant@example.com'));
+    const data = await stored(page);
+    check('mailen: verzenddatum bewaard op de factuur', Number.isInteger(data.entries[0].invoice.sentAt) && data.entries[0].invoice.sentAt > 0);
+    check('mailen: factuur toont Gemaild op', flat(await page.locator('#view').innerText()).includes('Gemaild op 8 nov 2026'), flat(await page.locator('#view').innerText()).slice(0, 300));
+
+    // a second send reuses the permission (no new pop-up) and says it was already sent
+    await page.click('[data-act=inv-mail]');
+    check('mailen: tweede keer meldt dat de factuur al is verstuurd', flat(await page.locator('.modal').innerText()).includes('al verstuurd'));
+    await page.click('[data-act=mail-send]');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    eq('mailen: tweede keer geen nieuwe toestemming', await page.evaluate(() => window.__logins), 1);
+    eq('mailen: tweede bericht verstuurd', gmail.requests.length, 2);
+    await context.close();
+  }
+
+  // Gmail refuses: the invoice is not marked as sent and the window stays with a clear message
+  {
+    const { context, page } = await open({ init: initFor(seed) });
+    const gmail = await wireGmail(context, 'ok');
+    gmail.reply = { status: 403, body: { error: { code: 403, message: 'Gmail API has not been used in project 1 before or it is disabled.', status: 'PERMISSION_DENIED', errors: [{ reason: 'accessNotConfigured' }] } } };
+    await makeInvoice(page);
+    await page.click('[data-act=inv-mail]');
+    await page.click('[data-act=mail-send]');
+    await page.waitForSelector('.modal .err');
+    check('mailen: Gmail API uit geeft een duidelijke melding', flat(await page.locator('.modal .err').innerText()).includes('Gmail API staat nog niet aan'));
+    check('mailen: venster blijft open en knop is weer bruikbaar', (await page.locator('[data-act=mail-send]:not([disabled])').count()) === 1);
+    check('mailen: bij een fout geen verzenddatum', (await stored(page)).entries[0].invoice.sentAt === undefined);
+    await page.keyboard.press('Escape');
+    check('mailen: Escape sluit het venster', (await page.locator('.modal').count()) === 0);
+    await context.close();
+  }
+
+  // the person did not give the permission: nothing is sent
+  {
+    const { context, page } = await open({ init: initFor(seed) });
+    const gmail = await wireGmail(context, 'none');
+    await makeInvoice(page);
+    await page.click('[data-act=inv-mail]');
+    await page.click('[data-act=mail-send]');
+    await page.waitForSelector('.modal .err');
+    check('mailen: geen toestemming geeft een melding', flat(await page.locator('.modal .err').innerText()).includes('toestemming'));
+    eq('mailen: geen toestemming: niets verstuurd', gmail.requests.length, 0);
+    check('mailen: geen toestemming: geen verzenddatum', (await stored(page)).entries[0].invoice.sentAt === undefined);
+    await context.close();
+  }
+
+  // phone: the window fits
+  {
+    const { context, page } = await open({ viewport: { width: 390, height: 844 }, init: initFor(seed) });
+    await wireGmail(context, 'ok');
+    await makeInvoice(page);
+    await page.click('[data-act=inv-mail]');
+    await page.waitForSelector('.modal');
+    eq('mailen telefoon: zonder horizontaal scrollen', (await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1, true);
+    const box = await page.locator('.modal').boundingBox();
+    check('mailen telefoon: venster past op het scherm', box.x >= 0 && box.x + box.width <= 390 && box.y >= 0, JSON.stringify(box));
+    await context.close();
+  }
+}
+
 // --- 6. Whole-app sanity ------------------------------------------------------------------------
 eq('geen scriptfouten in de browser', pageErrors.join(' | '), '');
 

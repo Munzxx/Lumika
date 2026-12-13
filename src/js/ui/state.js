@@ -26,6 +26,7 @@ export const state = {
   widgetsOpen: false, // dashboard: the panel to choose widgets is open
   tx: { q: '', period: 'all', from: '', to: '', status: 'all', min: '', max: '', limit: 100, modal: null }, // bank page: filters and the open link window
   report: { kind: 'month', sel: -1, closed: new Set(['equity']), compare: false }, // reports: period kind, chosen period on a phone (-1 = automatic), collapsed groups, comparison with last year
+  mail: null, // invoice view: the window to mail an invoice ({id, to, subject, body, busy, error}); lives in memory only
   toastTimer: 0,
 };
 
@@ -38,4 +39,5 @@ export function resetTransient() {
   state.sheet = null;
   state.pending = null;
   state.tx.modal = null;
+  state.mail = null;
 }

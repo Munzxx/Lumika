@@ -2,6 +2,7 @@ import { handleClick, readRestoreFile } from './actions.js';
 import { onWidgetToggle } from './dashboard.js';
 import { handleImportChange, readImportFiles } from './importer.js';
 import { fillCustomer } from './invoices.js';
+import { onMailField } from './mail.js';
 import { addPhotos } from './receipts.js';
 import { chooseNewReceipt, onTxDraft, onTxField, onTxSale } from './transactions.js';
 import { updatePreview, syncRecurringKind } from './preview.js';
@@ -23,6 +24,10 @@ export function registerEvents() {
     const target = event.target;
     if (target.matches?.('input[data-tx]')) {
       if (target.type === 'search' || target.type === 'text') onTxField(target, true);
+      return;
+    }
+    if (target.matches?.('[data-mail]')) {
+      onMailField(target);
       return;
     }
     if (target.matches?.('[data-draft]')) onTxDraft(target);
@@ -101,6 +106,9 @@ export function registerEvents() {
       render();
     } else if (state.tx.modal) {
       state.tx.modal = null;
+      render();
+    } else if (state.mail && !state.mail.busy) {
+      state.mail = null;
       render();
     } else {
       for (const menu of document.querySelectorAll('details.dd[open]')) menu.removeAttribute('open');

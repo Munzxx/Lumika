@@ -109,7 +109,7 @@ export function fillCustomer(formElement) {
 
 const fileName = (number) => `factuur-${String(number).replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf`;
 
-function invoiceFile(id) {
+export function invoiceFile(id) {
   const entry = store.data.entries.find((e) => e.id === id && isInvoice(e));
   if (!entry) return null;
   return { name: fileName(entry.number), bytes: invoicePdf(invoiceModel(store.data, entry)), number: entry.number };

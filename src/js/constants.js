@@ -25,6 +25,8 @@ export const DEFAULT_IDLE_LOCK_MINUTES = 15;
  */
 export const GOOGLE_CLIENT_ID = '377140933799-p77pbaca5r58ih5veg0lcr5ma22gk66u.apps.googleusercontent.com';
 export const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+/** Only sending mail: Lumika cannot read, list or delete anything in the mailbox with this permission. */
+export const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 export const BACKUP_APP_ID = 'lumika';
 export const MAX_BACKUP_CHARS = 150_000_000;
 /** Limits for a file the person chooses in the import screen. */
@@ -67,6 +69,8 @@ export const MAX_TIMESTAMP = 8_640_000_000_000_000;
 
 /** Limits of an invoice: lines per invoice and the quantity (in hundredths) of one line. */
 export const INVOICE_LIMITS = { lines: 60, qty100: 99_999_999 };
+/** Limits for mailing an invoice. Gmail accepts about 25 MB; an invoice is a few tens of kB, so this only guards mistakes. */
+export const MAIL_LIMITS = { attachmentBytes: 5_000_000, subject: 200, body: 5000 };
 
 export const MAX_TEXT = { name: 120, party: 120, description: 300, number: 40, note: 300, category: 60, short: 60, source: 120, ref: 60 };
 

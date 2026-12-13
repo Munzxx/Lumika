@@ -1,5 +1,36 @@
 # Wijzigingen
 
+## 8.1.0 (2026-12-13)
+
+Nieuw: **een factuur mailen vanuit Lumika**, met je eigen Gmail. Geen schemawijziging: een factuur had al een plek voor de verzenddatum.
+
+### Nieuw
+
+- **Mailen** op de factuur: een venster met het e-mailadres van je klant, een onderwerp en een bericht. Alles is voorgevuld (aanhef, factuurnummer, bedrag, betaalverzoek) en alles kun je aanpassen. De factuur gaat als PDF in de bijlage mee.
+- De mail wordt verstuurd **vanaf je eigen Gmail-adres** en staat daarna ook in je map *Verzonden*. Een kopie of een antwoord leest Lumika niet.
+- **Toestemming**: de eerste keer vraagt Google of Lumika mag mailen. Die toestemming is *alleen versturen* (`gmail.send`): Lumika kan je mailbox niet lezen, doorzoeken of iets verwijderen. Hij staat los van de toestemming voor je kluis en wordt alleen gevraagd als je echt gaat mailen. Het token blijft alleen in het geheugen en verdwijnt als je de kluis vergrendelt of de pagina sluit.
+- Na het versturen krijgt de factuur een **verzenddatum**: *Gemaild op …* bij de factuur. Alleen als Gmail het bericht echt heeft aangenomen. Bij een fout blijft het venster open met een duidelijke melding en staat de factuur niet als verstuurd. Een factuur nog eens versturen kan; het venster zegt dan dat hij al is verstuurd.
+- Meldingen in gewone taal voor: geen verbinding, toestemming geweigerd of verlopen, Gmail API nog niet aangezet in je Google Cloud-project, verzendlimiet bereikt.
+
+### Let op
+
+- Zolang je Google-app in de testmodus staat, verloopt de toestemming na 7 dagen en toont Google *Deze app is niet geverifieerd*. Kies *Geavanceerd → Doorgaan*. Mailen werkt alleen voor testgebruikers die je zelf bij Google hebt toegevoegd.
+- De Gmail API moet aanstaan in je Google Cloud-project en `gmail.send` moet bij de gegevenstoegang staan.
+- Ik kon dit niet met je echte Google testen, alleen met een nagebootste Google en Gmail. De eerste mail naar jezelf is dus de echte test.
+
+### Technisch
+
+- `mail/mime.js` bouwt het bericht (MIME met tekst en PDF in base64, onderwerp met accenten als gecodeerd woord, regeleinden in kopregels worden weggehaald, één e-mailadres), `mail/gmail.js` verstuurt het via `users.messages.send` en vertaalt de antwoorden, `domain/mail.js` maakt de standaardtekst, `ui/mail.js` is het venster.
+- `vault/google-auth.js` heeft nu twee losse tokens (kluis en mail) en controleert of de toestemming echt is gegeven, ook als iemand in het scherm van Google een vinkje uitzet.
+- De beveiligingsregel (CSP) laat nu ook `gmail.googleapis.com` toe.
+- Het tekstvak kreeg dezelfde opmaak als de andere invoervelden.
+- **Tests:** 21 nieuwe unit-tests (463 in totaal): berichtopbouw met binaire bijlage, accenten, pogingen om een kopregel of ander bericht in te voegen, alle antwoorden van Gmail, standaardtekst. 31 nieuwe e2e-controles tegen een nagebootste Google en Gmail (adres weigeren, toestemming eenmalig, PDF-bijlage, verzenddatum, fouten, geweigerde toestemming, telefoon).
+
+### Bewust nog niet
+
+- Offertes, creditnota's als aparte soort, meerdere btw-tarieven op één factuur en een logo.
+- Een kopie van de mail naar jezelf (Gmail bewaart hem al in *Verzonden*) en betalingsherinneringen.
+
 ## 8.0.0 (2026-12-13)
 
 Nieuw: **facturen**. Een factuur is een gewone verkoop met regels, dus je omzet, btw en balans kloppen zonder dat er iets dubbel telt. Schema 8: zie hieronder.
