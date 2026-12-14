@@ -26,6 +26,7 @@ function readLines(form) {
   const descs = form.all('line_desc');
   const quantities = form.all('line_qty');
   const units = form.all('line_unit');
+  const dates = form.all('line_date');
   const lines = [];
   for (let i = 0; i < descs.length; i += 1) {
     if (descs[i] === '' && units[i] === '') continue;
@@ -35,7 +36,8 @@ function readLines(form) {
     if (Number.isNaN(qty100)) return { error: `${where}: vul een aantal in, bijvoorbeeld 2 of 1,5.` };
     const unit = parseMoney(units[i]);
     if (Number.isNaN(unit)) return { error: `${where}: vul de prijs in, bijvoorbeeld 45,00. Gebruik een min voor een korting.` };
-    lines.push({ desc: descs[i], qty100, unit });
+    if (dates[i] !== '' && !isValidIso(dates[i])) return { error: `${where}: kies een geldige datum, of laat het veld leeg.` };
+    lines.push({ desc: descs[i], qty100, unit, ...(dates[i] ? { date: dates[i] } : {}) });
   }
   if (lines.length === 0) return { error: 'Vul minstens één regel in met een omschrijving en een prijs.' };
   if (lines.length > INVOICE_LIMITS.lines) return { error: `Een factuur heeft maximaal ${INVOICE_LIMITS.lines} regels.` };
@@ -68,9 +70,12 @@ export function submitInvoice(form, ctx) {
   const paid = form.has('paid');
   const first = read.lines[0].desc;
   const note = form.get('note');
+  const ref = form.get('ref');
   const invoice = { ...previous?.invoice, delivery, buyer, lines: read.lines };
   if (note) invoice.note = note;
   else delete invoice.note;
+  if (ref) invoice.ref = ref;
+  else delete invoice.ref;
   const entry = {
     ...previous,
     id: previous?.id ?? newId(),

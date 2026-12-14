@@ -2,6 +2,7 @@ import { handleClick, readRestoreFile } from './actions.js';
 import { onWidgetToggle } from './dashboard.js';
 import { handleImportChange, readImportFiles } from './importer.js';
 import { fillCustomer } from './invoices.js';
+import { chooseLogo } from './logo.js';
 import { onMailField } from './mail.js';
 import { addPhotos } from './receipts.js';
 import { chooseNewReceipt, onTxDraft, onTxField, onTxSale } from './transactions.js';
@@ -60,6 +61,11 @@ export function registerEvents() {
     }
     if (target.matches('input[data-file=restore]') && target.files?.[0]) {
       readRestoreFile(target.files[0]);
+      target.value = '';
+      return;
+    }
+    if (target.matches('input[data-file=logo]')) {
+      if (target.files?.[0]) chooseLogo(target.files[0]);
       target.value = '';
       return;
     }

@@ -20,6 +20,7 @@ import { IMPORT_ACTIONS } from './importer.js';
 import { buildContext } from './context.js';
 import { DASHBOARD_ACTIONS } from './dashboard.js';
 import { INVOICE_ACTIONS } from './invoices.js';
+import { LOGO_ACTIONS } from './logo.js';
 import { MAIL_ACTIONS } from './mail.js';
 import { REPORT_ACTIONS } from './report-actions.js';
 import { TX_ACTIONS } from './transactions.js';
@@ -166,6 +167,7 @@ const ACTIONS = {
   ...VAULT_ACTIONS,
   ...INVOICE_ACTIONS,
   ...MAIL_ACTIONS,
+  ...LOGO_ACTIONS,
   edit: (id) => {
     // An invoice is changed on the invoice form, which keeps its lines and the total together.
     if (isInvoice(findById(store.data.entries, id))) {

@@ -7,6 +7,7 @@ import {
   CONTACT_TYPES,
   IMPORT_RULE_ACTIONS,
   INVOICE_LIMITS,
+  LOGO_LIMITS,
   MAX_TEXT,
   PRIVATE_DIRECTIONS,
   RECURRING_STEPS,
@@ -38,6 +39,8 @@ export function defaultData() {
       email: '',
       iban: '',
       invoiceNote: '',
+      phone: '',
+      logo: '',
       kor: false,
       payDays: 14,
       autoNumber: true,
@@ -212,8 +215,17 @@ function migrateV7(old) {
   return { ...old, schemaVersion: 8 };
 }
 
+/**
+ * Version 9 adds to the invoice a reference of its own (`invoice.ref`), a date per line (`lines[].date`), and to the
+ * business a telephone number and a logo (a JPEG as data URL). All optional; the version is raised for the same reason
+ * as in version 8: an older Lumika must refuse these data instead of dropping the new fields when it saves.
+ */
+function migrateV8(old) {
+  return { ...old, schemaVersion: 9 };
+}
+
 /** Each step brings data of one version up to the next. */
-const MIGRATION_STEPS = { 2: migrateV2, 3: migrateV3, 4: migrateV4, 5: migrateV5, 6: migrateV6, 7: migrateV7 };
+const MIGRATION_STEPS = { 2: migrateV2, 3: migrateV3, 4: migrateV4, 5: migrateV5, 6: migrateV6, 7: migrateV7, 8: migrateV8 };
 
 /** Brings stored data of any supported version up to the current schema, or throws. */
 export function migrate(raw) {
@@ -248,6 +260,8 @@ function readCompany(raw, path) {
     email: string(c.email, `${path}.email`, 120),
     iban: string(c.iban, `${path}.iban`, 40),
     invoiceNote: string(c.invoiceNote, `${path}.invoiceNote`, MAX_TEXT.note),
+    phone: string(c.phone, `${path}.phone`, 40),
+    logo: readLogo(c.logo, `${path}.logo`),
     kor: c.kor === undefined ? false : bool(c.kor, `${path}.kor`),
     payDays: c.payDays === undefined ? 14 : int(c.payDays, `${path}.payDays`, { min: 0, max: 365 }),
     autoNumber: c.autoNumber === undefined ? true : bool(c.autoNumber, `${path}.autoNumber`),
@@ -255,6 +269,13 @@ function readCompany(raw, path) {
     lastBackup: timestamp(c.lastBackup, `${path}.lastBackup`),
     modules,
   };
+}
+
+/** The logo is a JPEG as a base64 data URL; anything else (or something too large) is refused. */
+function readLogo(value, path) {
+  const text = string(value, path, LOGO_LIMITS.maxChars);
+  if (text !== '' && !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(text)) throw new DataError(`${path}: het logo moet een JPEG-afbeelding zijn`);
+  return text;
 }
 
 function readContact(raw, path) {
@@ -322,6 +343,12 @@ function readEntry(raw, path) {
   return clean;
 }
 
+/** The optional date of one invoice line, as `{ date }` so a line without one stays without the key. */
+function lineDate(value, path) {
+  const day = date(value, path, { optional: true });
+  return day ? { date: day } : {};
+}
+
 /** What makes a sale an invoice: the lines, the delivery date, the customer as printed, and when it was e-mailed. */
 function readInvoice(raw, path) {
   const inv = object(raw, path);
@@ -331,6 +358,7 @@ function readInvoice(raw, path) {
       desc: string(line.desc, `${path}.lines[${i}].desc`, MAX_TEXT.description),
       qty100: int(line.qty100, `${path}.lines[${i}].qty100`, { min: 1, max: INVOICE_LIMITS.qty100 }),
       unit: int(line.unit, `${path}.lines[${i}].unit`),
+      ...lineDate(line.date, `${path}.lines[${i}].date`),
     };
   });
   if (lines.length === 0) throw new DataError(`${path}.lines: een factuur heeft minstens één regel`);
@@ -347,6 +375,8 @@ function readInvoice(raw, path) {
   };
   const note = string(inv.note, `${path}.note`, MAX_TEXT.note);
   if (note) clean.note = note;
+  const ref = string(inv.ref, `${path}.ref`, MAX_TEXT.ref);
+  if (ref) clean.ref = ref;
   const sentAt = timestamp(inv.sentAt, `${path}.sentAt`);
   if (sentAt) clean.sentAt = sentAt;
   return clean;

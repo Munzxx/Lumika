@@ -1,5 +1,36 @@
 # Wijzigingen
 
+## 8.2.0 (2026-12-14)
+
+Nieuw: **de factuur in een nieuwe opmaak**, naar het voorbeeld dat je me liet zien. Schema 9: zie hieronder.
+
+### Nieuw
+
+- **Nieuwe indeling** (scherm en PDF zijn precies gelijk): je logo linksboven, je bedrijfsgegevens rechtsboven (naam, adres, e-mail, telefoon, KVK, btw-nummer en bank), de klant links op de plek van het venster van een envelop, daaronder *Factuur 2026-0026* groot met rechts de factuurdatum en vervaldatum. De regels hebben een aantal (*2 x*), omschrijving, bedrag, totaal en btw-percentage; daaronder staan het subtotaal, de btw en het totaal, en onderaan de betaaltekst onder een streep.
+- **Kenmerk**: een eigen verwijzing per factuur, bijvoorbeeld een ordernummer (mag leeg).
+- **Datum per regel**: onder de omschrijving staat *Datum: 9 december 2026*, handig als je op één factuur diensten van verschillende dagen zet (mag leeg).
+- **Betalingskenmerk**: Lumika maakt uit het factuurnummer een gestructureerd betalingskenmerk (*RF35 2026 0026*, volgens ISO 11649, met controlegetal) en zet het in de betaaltekst. De bank van je klant kan het controleren.
+- **Betaaltekst** is nu: *Wij verzoeken u vriendelijk het bovenstaande bedrag van € … vóór … te voldoen op onze bankrekening … onder vermelding van de omschrijving RF…. Voor vragen kunt u contact opnemen per e-mail.* In de mail die Lumika maakt staat dezelfde zin zonder het bedrag nog eens.
+- **Logo** (Instellingen → *Logo op je facturen*): kies een JPEG of PNG, Lumika maakt het zelf klein (maximaal 600 × 240 pixels, een JPEG van ruim onder 250 kB) en zet het op scherm en PDF. Je kunt het weer verwijderen.
+- **Telefoonnummer** bij Instellingen, op de factuur onder je e-mailadres.
+- De **leverdatum** staat alleen nog op de factuur als hij anders is dan de factuurdatum (dat is wat de Belastingdienst vraagt).
+- De paginanummer-regel onderaan staat alleen nog bij facturen van meer dan één pagina.
+
+### Schema 9
+
+Een factuur kan een `ref` hebben en een regel een `date`; het bedrijf heeft een `phone` en een `logo`. Alles is optioneel, dus je bestaande gegevens veranderen niet. Het schema is wel omhoog gegaan, zodat een oudere versie van Lumika deze gegevens weigert in plaats van de nieuwe velden bij het opslaan te laten vallen. **Maak een back-up voordat je 8.2 opent**: terug naar 8.1 kan daarna alleen met die back-up.
+
+### Technisch
+
+- `domain/reference.js` (betalingskenmerk met controlegetal, getest tegen het voorbeeld uit de norm), de PDF-schrijver kan nu JPEG-afbeeldingen insluiten (`addImage`, `jpegInfo`) en `core/image.js` heeft `shrinkLogo`.
+- Het logo is een JPEG als data-URL in de gegevens (het schema weigert iets anders of iets groter dan 250.000 tekens).
+- **Tests:** 20 nieuwe unit-tests (482 in totaal) en 12 nieuwe e2e-controles (kenmerk, datum per regel, logo kiezen, op factuur en in PDF, geen afbeelding gekozen, telefoonnummer).
+
+### Bewust nog niet
+
+- De lijst met facturen met selectievakjes en acties voor meerdere facturen tegelijk (8.3) en het instellingenmenu met standaardteksten, nummering en betaaltermijn (8.4).
+- De zijbalk met activiteiten en notities bij een factuur, en een eigen tekst onderaan met invulvelden (komt in 8.4).
+
 ## 8.1.0 (2026-12-13)
 
 Nieuw: **een factuur mailen vanuit Lumika**, met je eigen Gmail. Geen schemawijziging: een factuur had al een plek voor de verzenddatum.

@@ -50,6 +50,13 @@ export function formatDate(iso) {
   return date.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
+/** A date with the month written out, as printed on an invoice: "9 december 2026". */
+export function formatDateLong(iso) {
+  if (!ISO.test(String(iso ?? ''))) return '';
+  const { year, month, day } = parseIso(iso);
+  return `${day} ${monthName(month - 1)} ${year}`;
+}
+
 /** Full Dutch month name for a zero-based month index. */
 export function monthName(index) {
   return new Date(Date.UTC(2000, index, 1)).toLocaleDateString('nl-NL', { month: 'long', timeZone: 'UTC' });

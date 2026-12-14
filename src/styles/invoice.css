@@ -1,30 +1,44 @@
 /* Facturen: het formulier met regels en de factuur zoals hij op papier komt. */
 .invlines{display:flex;flex-direction:column;gap:10px;grid-column:1/-1}
 .invtitle{font-family:var(--display);font-weight:600}
-.invline{display:grid;grid-template-columns:minmax(0,1fr) 90px 150px auto;gap:10px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}
+.invline{display:grid;grid-template-columns:minmax(0,1fr) 80px 130px 150px auto;gap:10px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}
 .invline .f{margin:0}
 .invdel{align-self:center;white-space:nowrap}
 @media (max-width:760px){
   .invline{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-  .invline .invdesc{grid-column:1/-1}
+  .invline .invdesc,.invline .invdate{grid-column:1/-1}
   .invline .invdel{grid-column:1/-1;justify-self:start}
 }
-.invsheet{background:#fff;color:#111;border:1px solid var(--line);border-radius:var(--radius,10px);padding:clamp(18px,4vw,40px);max-width:820px;display:flex;flex-direction:column;gap:22px}
-.invsheet .muted{color:#5b6670}
-.invhead{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
-.invhead h2{margin:0 0 4px;font-size:1.25rem}
-.invmeta{text-align:right;display:flex;flex-direction:column;gap:2px}
-.invtitle2{font-family:var(--display);font-weight:700;font-size:1.6rem;margin-bottom:4px}
-.invto{display:flex;flex-direction:column;gap:1px}
+.invsheet{background:#fff;color:#111;border:1px solid var(--line);border-radius:var(--radius,10px);padding:clamp(18px,4vw,44px);max-width:820px;display:flex;flex-direction:column;gap:26px;font-size:.92rem}
+.invtop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.invlogo img{max-width:170px;max-height:64px;display:block}
+.invseller{line-height:1.35}
+.invseller .invgroup{margin-top:7px}
+.invto{display:flex;flex-direction:column;gap:1px;margin-top:6px;line-height:1.4}
+.invtitlebar{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.invtitle2{font-family:var(--body);font-weight:400;font-size:1.6rem;margin:0}
+.invref{font-size:.85rem;margin-top:4px}
+.invmeta{display:flex;flex-direction:column;gap:2px;font-size:.85rem;min-width:200px}
+.invmeta div{display:flex;justify-content:space-between;gap:20px}
 .invtable{width:100%;border-collapse:collapse}
-.invtable th{background:#f0f2f3;text-align:left;font-size:.8rem;padding:7px 8px;text-transform:none;letter-spacing:normal;color:#111}
-.invtable td{padding:8px;border-bottom:1px solid #d9dddf;vertical-align:top}
-.invtable .n{text-align:right;white-space:nowrap}
+.invtable th{text-align:left;font-size:.82rem;font-weight:700;padding:6px 8px;text-transform:none;letter-spacing:normal;color:#111;border-bottom:1.5px solid #111;background:none}
+.invtable td{padding:9px 8px;border-bottom:1px solid #d9dddf;vertical-align:top}
+.invtable td.q{white-space:nowrap;padding-left:2px;width:1%}
+.invtable .n{text-align:right;white-space:nowrap;font-family:var(--body)}
 .invtable th.n{text-align:right}
+.invlinedate{font-size:.85rem}
 .invtable tfoot td{border:0;padding:3px 8px}
 .invtable tfoot tr:first-child td{padding-top:12px}
-.invtable tfoot tr.strong td{font-weight:700;border-top:1px solid #111}
-.invnotes p{margin:0 0 6px;font-size:.92rem}
+.invtable tfoot tr.strong td{font-weight:700;border-top:1px solid #111;padding-top:6px}
+.invnotes{border-top:1.5px solid #111;padding-top:12px}
+.invnotes p{margin:0 0 6px;font-size:.85rem}
+.logoprev{padding:10px;background:#fff;border:1px solid var(--line);border-radius:8px;align-self:flex-start}
+.logoprev img{display:block;max-width:170px;max-height:64px}
+@media (max-width:560px){
+  .invtop{grid-template-columns:minmax(0,1fr)}
+  .invmeta{min-width:0;width:100%}
+  .invtable th:nth-child(3),.invtable td:nth-child(3){display:none}
+}
 @media print{
   .invsheet{border:0;padding:0;max-width:none}
   #view .head{display:none!important}

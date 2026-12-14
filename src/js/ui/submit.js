@@ -55,6 +55,7 @@ function submitSettings(form, ctx) {
     street: form.get('street'),
     city: form.get('city'),
     email,
+    phone: form.get('phone'),
     iban,
     invoiceNote: form.get('invoiceNote'),
     payDays,

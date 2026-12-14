@@ -244,7 +244,7 @@ function sameFigures(name, actual, expected, tolerance) {
   const backupPath = join(tmp, 'backup.json');
   await download.saveAs(backupPath);
   const backup = JSON.parse(readFileSync(backupPath, 'utf8'));
-  check('back-up heeft kop en schemaversie', backup.app === 'lumika' && backup.schemaVersion === 8 && backup.format === 1);
+  check('back-up heeft kop en schemaversie', backup.app === 'lumika' && backup.schemaVersion === 9 && backup.format === 1);
   eq('back-up bevat alle boekingen', backup.data.entries.length, 4 + 23);
   const [csvDownload] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=csv]')]);
   const csvPath = join(tmp, 'export.csv');
@@ -277,7 +277,7 @@ function sameFigures(name, actual, expected, tolerance) {
   await bad.page.setInputFiles('input[data-file=restore]', legacyPath);
   await bad.page.waitForTimeout(300);
   const migrated = await stored(bad.page);
-  check('v1-back-up wordt omgezet naar centen', migrated.schemaVersion === 8 && migrated.entries[0].amount === 45050 && migrated.moduleData.uren.hours[0].hours100 === 150);
+  check('v1-back-up wordt omgezet naar centen', migrated.schemaVersion === 9 && migrated.entries[0].amount === 45050 && migrated.moduleData.uren.hours[0].hours100 === 150);
   await bad.context.close();
 
   // user text is shown as text, never run
@@ -314,7 +314,7 @@ function sameFigures(name, actual, expected, tolerance) {
   const stats = flat(await page.locator('.stats').innerText());
   check('v1-gegevens worden overgenomen', stats.includes('OMZET € 450,50') && stats.includes('KOSTEN € 8,26'), stats);
   const data = await stored(page);
-  eq('nieuwe opslag is schema 8', data.schemaVersion, 8);
+  eq('nieuwe opslag is schema 9', data.schemaVersion, 9);
   check('oude opslag blijft als vangnet staan', await page.evaluate(() => localStorage.getItem('lumika.v1') !== null));
   await context.close();
 }
@@ -1056,7 +1056,7 @@ function sameFigures(name, actual, expected, tolerance) {
 // --- 5h. Facturen: maken, bekijken, PDF, wijzigen, nummering, KOR -----------------------------------
 {
   const company = { name: 'Testbedrijf', kvk: '12345678', btw: 'NL000000000B01', street: 'Teststraat 1', city: '1234 AB Teststad', email: 'info@example.com', iban: 'NL00TEST0000000000', invoiceNote: 'Bedankt voor je opdracht', kor: false, payDays: 14, autoNumber: true, reservePct: 0, lastBackup: 0, modules: {} };
-  const seed = { schemaVersion: 8, setup: true, demo: false, company, contacts: [], entries: [], recurring: [], bankLines: [], importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {}, opening: { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 } };
+  const seed = { schemaVersion: 9, setup: true, demo: false, company, contacts: [], entries: [], recurring: [], bankLines: [], importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {}, opening: { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 } };
   const initFor = (data) => `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', ${JSON.stringify(JSON.stringify(data))});`;
   const fillLine = async (page, index, desc, qty, unit) => {
     const row = page.locator('[data-line]').nth(index);
@@ -1077,6 +1077,8 @@ function sameFigures(name, actual, expected, tolerance) {
     await page.fill('[name=buyerEmail]', 'klant@example.com');
     await page.fill('[name=date]', '2026-11-05');
     await fillLine(page, 0, 'Advies', '2,5', '100,00');
+    await page.locator('[data-line]').nth(0).locator('[name=line_date]').fill('2026-11-03');
+    await page.fill('[name=ref]', 'Order 42');
     await page.click('[data-act=inv-line-add]');
     check('factuur: regel toevoegen', (await page.locator('[data-line]').count()) === 2);
     await fillLine(page, 1, 'Reiskosten', '1', '12,50');
@@ -1102,8 +1104,9 @@ function sameFigures(name, actual, expected, tolerance) {
     check('factuur: klant en adres onthouden bij contacten', data.contacts.length === 1 && data.contacts[0].address === 'Klantweg 22' && data.contacts[0].email === 'klant@example.com', JSON.stringify(data.contacts));
     eq('factuur: na opslaan open de factuur', await page.evaluate(() => location.hash), `#factuurweergave/${inv.id}`);
     const sheetText = flat(await page.locator('.invsheet').innerText());
-    check('factuur: toont nummer, klant, regels en totalen', ['2026-0001', 'Klant BV', 'Advies', 'Reiskosten', '262,50', '55,13', '317,63', 'Testbedrijf', 'KvK 12345678', 'NL00 TEST 0000 0000 00'].every((t) => sheetText.includes(t)), sheetText);
-    check('factuur: betaalverzoek en eigen tekst', sheetText.includes('te betalen onder vermelding van factuurnummer 2026-0001') && sheetText.includes('Bedankt voor je opdracht'));
+    check('factuur: toont nummer, klant, regels en totalen', ['2026-0001', 'Klant BV', 'Advies', 'Reiskosten', '262,50', '55,13', '317,63', 'Testbedrijf', 'KVK: 12345678', 'Bank: NL00 TEST 0000 0000 00', '2,5 x', 'Subtotaal', '21% btw', 'Kenmerk: Order 42', 'Datum: 3 november 2026'].every((t) => sheetText.includes(t)), sheetText);
+    check('factuur: betaalverzoek en eigen tekst', sheetText.includes('het bovenstaande bedrag van € 317,63 vóór 19 nov 2026 te voldoen op onze bankrekening NL00 TEST 0000 0000 00 onder vermelding van de omschrijving RF31 2026 0001') && sheetText.includes('Bedankt voor je opdracht'));
+    check('factuur: kenmerk en datum per regel bewaard', data.entries[0].invoice.ref === 'Order 42' && data.entries[0].invoice.lines[0].date === '2026-11-03' && data.entries[0].invoice.lines[1].date === undefined, JSON.stringify(data.entries[0].invoice));
 
     // the pdf
     const [pdf] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=inv-pdf]')]);
@@ -1213,7 +1216,7 @@ function sameFigures(name, actual, expected, tolerance) {
 // --- 5i. Factuur mailen via Gmail (nagebootste Google en Gmail) ------------------------------------
 {
   const company = { name: 'Testbedrijf', kvk: '12345678', btw: 'NL000000000B01', street: 'Teststraat 1', city: '1234 AB Teststad', email: 'info@example.com', iban: 'NL00TEST0000000000', invoiceNote: '', kor: false, payDays: 14, autoNumber: true, reservePct: 0, lastBackup: 0, modules: {} };
-  const seed = { schemaVersion: 8, setup: true, demo: false, company, contacts: [], entries: [], recurring: [], bankLines: [], importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {}, opening: { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 } };
+  const seed = { schemaVersion: 9, setup: true, demo: false, company, contacts: [], entries: [], recurring: [], bankLines: [], importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {}, opening: { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 } };
   const initFor = (data) => `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', ${JSON.stringify(JSON.stringify(data))});`;
 
   /** Made-up Google sign-in (grants `grant`) and a made-up Gmail that answers with `gmail.reply`. Nothing leaves the machine. */
@@ -1351,6 +1354,64 @@ function sameFigures(name, actual, expected, tolerance) {
     check('mailen telefoon: venster past op het scherm', box.x >= 0 && box.x + box.width <= 390 && box.y >= 0, JSON.stringify(box));
     await context.close();
   }
+}
+
+// --- 5j. Logo en telefoonnummer op de factuur --------------------------------------------------
+{
+  const company = { name: 'Testbedrijf', kvk: '12345678', btw: 'NL000000000B01', street: 'Teststraat 1', city: '1234 AB Teststad', email: 'info@example.com', iban: 'NL00TEST0000000000', invoiceNote: '', kor: false, payDays: 14, autoNumber: true, reservePct: 0, lastBackup: 0, modules: {} };
+  const seed = { schemaVersion: 9, setup: true, demo: false, company, contacts: [], entries: [], recurring: [], bankLines: [], importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {}, opening: { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 } };
+  const { context, page } = await open({ init: `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', ${JSON.stringify(JSON.stringify(seed))});` });
+  await go(page, 'instellingen');
+  check('logo: nog geen logo, keuzeknop aanwezig', (await page.locator('input[data-file=logo]').count()) === 1 && (await page.locator('[data-act=logo-del]').count()) === 0);
+  await page.fill('[name=phone]', '0612345678');
+  await submit(page, 'settings');
+  await page.waitForTimeout(150);
+  eq('telefoon: opgeslagen bij het bedrijf', (await stored(page)).company.phone, '0612345678');
+
+  // a PNG with transparent parts, made in the browser, becomes a small JPEG
+  const png = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 300;
+    const c = canvas.getContext('2d');
+    c.fillStyle = '#0e5a62';
+    c.fillRect(300, 50, 600, 200);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await page.setInputFiles('input[data-file=logo]', { name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(png) });
+  await page.waitForSelector('.logoprev img');
+  const logo = (await stored(page)).company.logo;
+  check('logo: bewaard als JPEG-data-URL', logo.startsWith('data:image/jpeg;base64,') && logo.length < 250_000, logo.slice(0, 40));
+  const size = await page.evaluate((url) => new Promise((resolve) => { const i = new Image(); i.onload = () => resolve([i.width, i.height]); i.src = url; }), logo);
+  check('logo: verkleind tot binnen 600 x 240', size[0] <= 600 && size[1] <= 240 && size[0] / size[1] === 4, JSON.stringify(size));
+  check('logo: voorbeeld in Instellingen en knop Logo verwijderen', (await page.locator('[data-act=logo-del]').count()) === 1);
+
+  // an invoice shows it, the pdf holds it
+  await go(page, 'factuur');
+  await page.fill('[name=party]', 'Klant BV');
+  await page.locator('[data-line]').first().locator('[name=line_desc]').fill('Advies');
+  await page.locator('[data-line]').first().locator('[name=line_unit]').fill('100,00');
+  await submit(page, 'invoice');
+  await page.waitForSelector('.invsheet');
+  check('logo: staat op de factuur linksboven', (await page.locator('.invsheet .invlogo img').count()) === 1);
+  check('telefoon: staat op de factuur', flat(await page.locator('.invsheet').innerText()).includes('0612345678'));
+  const [pdf] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=inv-pdf]')]);
+  await pdf.saveAs(join(tmp, 'factuur-logo.pdf'));
+  const text = readFileSync(join(tmp, 'factuur-logo.pdf')).toString('latin1');
+  check('logo: pdf bevat de afbeelding', /\/Subtype \/Image \/Width 600 \/Height 150 .*\/Filter \/DCTDecode/.test(text) && text.includes('/XObject'));
+
+  // a file that is not an image is refused with a message and nothing changes
+  await go(page, 'instellingen');
+  await page.setInputFiles('input[data-file=logo]', { name: 'x.png', mimeType: 'image/png', buffer: Buffer.from('geen afbeelding') });
+  await page.waitForTimeout(400);
+  check('logo: geen afbeelding geeft een melding', flat(await page.locator('#toast').innerText()).includes('kan niet worden gelezen'));
+  eq('logo: bij een fout blijft het oude logo', (await stored(page)).company.logo, logo);
+
+  await page.click('[data-act=logo-del]');
+  await page.waitForTimeout(150);
+  eq('logo: verwijderen', (await stored(page)).company.logo, '');
+  await context.close();
 }
 
 // --- 6. Whole-app sanity ------------------------------------------------------------------------

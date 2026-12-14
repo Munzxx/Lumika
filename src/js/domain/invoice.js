@@ -5,7 +5,8 @@
 
 import { INVOICE_LIMITS } from '../constants.js';
 import { addDays } from '../core/dates.js';
-import { roundHalfAway, sumOf } from '../core/money.js';
+import { formatMoney, roundHalfAway, sumOf } from '../core/money.js';
+import { formatReference, paymentReference } from './reference.js';
 import { saleAmounts } from './vat.js';
 
 /** Text printed on an invoice of a business that applies the KOR (no btw on the invoice, but this statement). */
@@ -58,19 +59,21 @@ export function invoiceModel(data, entry) {
   const inv = entry.invoice;
   const amounts = saleAmounts(entry, company.kor);
   const due = entry.due || addDays(entry.date, company.payDays);
-  const lines = inv.lines.map((line) => ({ desc: line.desc, quantity: formatQuantity(line.qty100), unit: line.unit, amount: lineAmount(line) }));
+  const lines = inv.lines.map((line) => ({ desc: line.desc, quantity: formatQuantity(line.qty100), unit: line.unit, amount: lineAmount(line), date: line.date ?? '', vat: amounts.rate }));
   const notes = [];
   if (company.kor) notes.push(KOR_STATEMENT);
   if (inv.note) notes.push(inv.note);
   if (company.invoiceNote) notes.push(company.invoiceNote);
   return {
     number: entry.number,
+    ref: inv.ref ?? '',
+    reference: paymentReference(entry.number),
     date: entry.date,
     delivery: inv.delivery || entry.date,
     due,
     paid: entry.status === 'paid',
     paidDate: entry.paidDate || '',
-    seller: { name: company.name, street: company.street, city: company.city, kvk: company.kvk, btw: company.btw, email: company.email, iban: company.iban },
+    seller: { name: company.name, street: company.street, city: company.city, kvk: company.kvk, btw: company.btw, email: company.email, phone: company.phone, iban: company.iban, logo: company.logo },
     buyer: { name: entry.party, address: inv.buyer.address, city: inv.buyer.city, email: inv.buyer.email, btw: inv.buyer.btw },
     kor: company.kor,
     lines,
@@ -79,11 +82,13 @@ export function invoiceModel(data, entry) {
   };
 }
 
-/** The sentence that asks for payment, or says the invoice is paid. */
-export function paymentText(model, formatDate) {
+/** The sentence that asks for payment, or says the invoice is paid. On the invoice itself it points at the amount above it; in a mail (`inMail`) the amount was named just before. */
+export function paymentText(model, formatDate, { inMail = false } = {}) {
   if (model.paid) return model.paidDate ? `Deze factuur is betaald op ${formatDate(model.paidDate)}. Dank u wel!` : 'Deze factuur is betaald. Dank u wel!';
-  const to = model.seller.iban ? ` naar ${formatIban(model.seller.iban)}` : '';
-  return `Wij verzoeken u het bedrag vóór ${formatDate(model.due)}${to} te betalen onder vermelding van factuurnummer ${model.number}.`;
+  const to = model.seller.iban ? ` op onze bankrekening ${formatIban(model.seller.iban)}` : '';
+  const withReference = model.reference ? `de omschrijving ${formatReference(model.reference)}` : `het factuurnummer ${model.number}`;
+  const contact = model.seller.email ? ' Voor vragen kunt u contact opnemen per e-mail.' : '';
+  return `Wij verzoeken u vriendelijk ${inMail ? 'het bedrag' : `het bovenstaande bedrag van ${formatMoney(model.totals.gross)}`} vóór ${formatDate(model.due)} te voldoen${to} onder vermelding van ${withReference}.${contact}`;
 }
 
 /** The IBAN as groups of four for reading; anything that is not an IBAN is shown as typed. */

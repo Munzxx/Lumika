@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { formatDate } from '../../src/js/core/dates.js';
+import { formatMoney } from '../../src/js/core/money.js';
 import { calcYear } from '../../src/js/domain/ledger.js';
 import { KOR_STATEMENT, formatIban, formatQuantity, invoiceModel, invoiceNet, isInvoice, lineAmount, missingCompanyDetails, parseQuantity, paymentText } from '../../src/js/domain/invoice.js';
 import { migrate, parseData } from '../../src/js/store/schema.js';
@@ -49,7 +50,7 @@ describe('invoice model', () => {
     const model = invoiceModel(data, data.entries[0]);
     assert.equal(model.number, '2026-0001');
     assert.deepEqual(model.totals, { net: 250_00, vat: 52_50, gross: 302_50, rate: 21 });
-    assert.deepEqual(model.lines, [{ desc: 'Advies', quantity: '2,5', unit: 100_00, amount: 250_00 }]);
+    assert.deepEqual(model.lines, [{ desc: 'Advies', quantity: '2,5', unit: 100_00, amount: 250_00, date: '', vat: 21 }]);
     assert.equal(model.delivery, '2026-03-09');
     assert.equal(model.due, '2026-03-24');
     assert.equal(model.buyer.name, 'Klant BV');
@@ -84,12 +85,19 @@ describe('invoice model', () => {
 });
 
 describe('payment text and details', () => {
-  const model = (patch = {}) => ({ number: '2026-0001', due: '2026-03-24', paid: false, paidDate: '', seller: { iban: '' }, ...patch });
+  const model = (patch = {}) => ({ number: '2026-0001', reference: '', due: '2026-03-24', paid: false, paidDate: '', seller: { iban: '', email: '' }, totals: { gross: 302_50 }, ...patch });
   test('asks for payment by the due date with the invoice number', () => {
-    assert.equal(paymentText(model(), formatDate), `Wij verzoeken u het bedrag vóór ${formatDate('2026-03-24')} te betalen onder vermelding van factuurnummer 2026-0001.`);
+    assert.equal(paymentText(model(), formatDate), `Wij verzoeken u vriendelijk het bovenstaande bedrag van ${formatMoney(302_50)} vóór ${formatDate('2026-03-24')} te voldoen onder vermelding van het factuurnummer 2026-0001.`);
   });
-  test('names the IBAN when there is one', () => {
-    assert.match(paymentText(model({ seller: { iban: 'NL00 TEST 0000 0000 00' } }), formatDate), /naar NL00 TEST 0000 0000 00 te betalen/);
+  test('names the IBAN, the payment reference and the e-mail address when there are any', () => {
+    const text = paymentText(model({ reference: 'RF3520260001', seller: { iban: 'NL00 TEST 0000 0000 00', email: 'info@example.com' } }), formatDate);
+    assert.match(text, /te voldoen op onze bankrekening NL00 TEST 0000 0000 00 onder vermelding van de omschrijving RF35 2026 0001\./);
+    assert.match(text, /Voor vragen kunt u contact opnemen per e-mail\.$/);
+  });
+  test('in a mail the amount is not repeated as "bovenstaande"', () => {
+    const text = paymentText(model(), formatDate, { inMail: true });
+    assert.match(text, /^Wij verzoeken u vriendelijk het bedrag vóór /);
+    assert.ok(!text.includes('bovenstaande'));
   });
   test('says so when the invoice is paid', () => {
     assert.match(paymentText(model({ paid: true, paidDate: '2026-03-12' }), formatDate), /betaald op/);
@@ -132,8 +140,51 @@ describe('invoice in the stored data', () => {
     old.schemaVersion = 7;
     for (const key of ['street', 'city', 'email', 'iban', 'invoiceNote']) delete old.company[key];
     const data = parseData(migrate(old));
-    assert.equal(data.schemaVersion, 8);
+    assert.equal(data.schemaVersion, 9);
     assert.deepEqual([data.company.street, data.company.city, data.company.email, data.company.iban, data.company.invoiceNote], ['', '', '', '', '']);
     assert.deepEqual([data.contacts[0].address, data.contacts[0].city], ['', '']);
+  });
+  test('version 8 data migrates to 9 with the new fields empty', () => {
+    const old = JSON.parse(JSON.stringify(dataWith({ entries: [invoiceSale()] })));
+    old.schemaVersion = 8;
+    delete old.company.phone;
+    delete old.company.logo;
+    const data = parseData(migrate(old));
+    assert.equal(data.schemaVersion, 9);
+    assert.deepEqual([data.company.phone, data.company.logo], ['', '']);
+    assert.equal('ref' in data.entries[0].invoice, false);
+    assert.equal('date' in data.entries[0].invoice.lines[0], false);
+  });
+  test('the reference of the invoice and the date of a line survive reading', () => {
+    const data = dataWith({ entries: [invoiceSale({}, { ref: 'Order 42', lines: [{ ...line('Advies', 100, 100_00), date: '2026-03-09' }, line('Los', 100, 5_00)] })] });
+    const back = parseData(JSON.parse(JSON.stringify(data))).entries[0].invoice;
+    assert.equal(back.ref, 'Order 42');
+    assert.equal(back.lines[0].date, '2026-03-09');
+    assert.equal('date' in back.lines[1], false);
+  });
+  test('a date on a line must be a real date', () => {
+    const data = dataWith({ entries: [invoiceSale({}, { lines: [{ ...line('x', 100, 100), date: '2026-02-31' }] })] });
+    assert.throws(() => parseData(JSON.parse(JSON.stringify(data))), /datum/i);
+  });
+  test('the logo must be a JPEG data URL of a limited size', () => {
+    const withLogo = (logo) => {
+      const data = JSON.parse(JSON.stringify(dataWith()));
+      data.company.logo = logo;
+      return data;
+    };
+    assert.equal(parseData(withLogo('data:image/jpeg;base64,/9j/4AAQ')).company.logo, 'data:image/jpeg;base64,/9j/4AAQ');
+    for (const bad of ['data:image/png;base64,AAAA', 'https://example.com/logo.jpg', 'data:image/jpeg;base64,<script>', `data:image/jpeg;base64,${'A'.repeat(260_000)}`]) {
+      assert.throws(() => parseData(withLogo(bad)), /logo|lang|tekens/i, bad.slice(0, 40));
+    }
+  });
+  test('the model carries the reference, the structured payment reference, the phone and the logo', () => {
+    const data = dataWith({ entries: [invoiceSale({}, { ref: 'Order 42', lines: [{ ...line('Advies', 100, 100_00), date: '2026-03-09' }] })] });
+    data.company = { ...data.company, phone: '0612345678', logo: 'data:image/jpeg;base64,/9j/4AAQ' };
+    const model = invoiceModel(data, data.entries[0]);
+    assert.equal(model.ref, 'Order 42');
+    assert.equal(model.reference, 'RF3120260001');
+    assert.equal(model.seller.phone, '0612345678');
+    assert.equal(model.seller.logo, 'data:image/jpeg;base64,/9j/4AAQ');
+    assert.equal(model.lines[0].date, '2026-03-09');
   });
 });

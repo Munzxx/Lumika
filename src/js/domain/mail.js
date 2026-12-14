@@ -13,7 +13,7 @@ export function defaultMail(model) {
     '',
     `Hierbij ontvangt u factuur ${model.number} van ${formatDate(model.date)} voor een bedrag van ${formatMoney(model.totals.gross)}. De factuur zit als PDF in de bijlage.`,
     '',
-    paymentText(model, formatDate),
+    paymentText(model, formatDate, { inMail: true }),
     '',
     'Met vriendelijke groet,',
     seller,

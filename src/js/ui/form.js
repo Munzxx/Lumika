@@ -17,6 +17,8 @@ export const FIELD_LIMITS = {
   number: MAX_TEXT.number,
   desc: MAX_TEXT.description,
   note: MAX_TEXT.note,
+  ref: MAX_TEXT.ref,
+  phone: 40,
   match: MAX_TEXT.short,
   street: 120,
   city: 80,

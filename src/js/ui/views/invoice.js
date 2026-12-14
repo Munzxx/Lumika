@@ -1,7 +1,7 @@
 // The invoice screens: the form to make or change an invoice (#factuur, or #factuur/ID) and the invoice itself with its
 // buttons for PDF and printing (#factuurweergave/ID). The drawing of the page follows the same invoiceModel as the PDF.
 
-import { formatDate, todayIso } from '../../core/dates.js';
+import { formatDate, formatDateLong, todayIso } from '../../core/dates.js';
 import { esc } from '../../core/escape.js';
 import { formatMoney } from '../../core/money.js';
 import { formatIban, formatQuantity, invoiceModel, isInvoice, missingCompanyDetails, paymentText } from '../../domain/invoice.js';
@@ -14,6 +14,7 @@ export function lineRow(ctx, line = null) {
     <label class="f invdesc"><span>Omschrijving</span><input name="line_desc" maxlength="300" value="${esc(line?.desc ?? '')}" placeholder="Wat heb je geleverd?" autocomplete="off"></label>
     <label class="f invqty"><span>Aantal</span><input name="line_qty" inputmode="decimal" value="${esc(line ? formatQuantity(line.qty100) : '1')}" autocomplete="off"></label>
     <label class="f invunit"><span>${unitLabel}</span><input name="line_unit" inputmode="decimal" placeholder="0,00" value="${esc(line ? moneyValue(line.unit) : '')}" autocomplete="off"></label>
+    <label class="f invdate"><span>Datum (mag leeg)</span><input type="date" name="line_date" value="${esc(line?.date ?? '')}"></label>
     <button class="link danger invdel" type="button" data-act="inv-line-del">Regel weg</button></div>`;
 }
 
@@ -22,8 +23,8 @@ export function viewInvoiceForm(ctx) {
   const found = data.entries.find((e) => e.id === ctx.state.param && isInvoice(e));
   const inv = found?.invoice;
   const v = found
-    ? { date: found.date, delivery: inv.delivery || found.date, party: found.party, number: found.number, vatRate: found.vatRate, paid: found.status === 'paid', buyer: inv.buyer, note: inv.note ?? '', lines: inv.lines }
-    : { date: ctx.today, delivery: ctx.today, party: '', number: '', vatRate: 21, paid: false, buyer: { address: '', city: '', email: '', btw: '' }, note: '', lines: [] };
+    ? { date: found.date, delivery: inv.delivery || found.date, party: found.party, number: found.number, vatRate: found.vatRate, paid: found.status === 'paid', buyer: inv.buyer, note: inv.note ?? '', ref: inv.ref ?? '', lines: inv.lines }
+    : { date: ctx.today, delivery: ctx.today, party: '', number: '', vatRate: 21, paid: false, buyer: { address: '', city: '', email: '', btw: '' }, note: '', ref: '', lines: [] };
   const missing = missingCompanyDetails(data.company);
   const warning = missing.length
     ? `<div class="banner warn" role="status"><span>Op een factuur horen je ${missing.join(', ')}. Vul ze aan bij <a href="#instellingen">Instellingen</a>, anders staan ze niet op de factuur.</span></div>`
@@ -38,6 +39,7 @@ export function viewInvoiceForm(ctx) {
     ${dateField('Factuurdatum', 'date', v.date)}
     ${dateField('Leverdatum', 'delivery', v.delivery)}
     ${textField('Factuurnummer', 'number', v.number, { placeholder: data.company.autoNumber ? 'Automatisch' : '' })}
+    ${textField('Kenmerk (mag leeg)', 'ref', v.ref, { placeholder: 'Bijvoorbeeld een ordernummer' })}
     ${kor ? '' : selectField('Btw', 'vatRate', vatOptions(v.vatRate))}
     <div class="span2 invlines"><b class="invtitle">Regels</b><div data-lines>${rows}</div><div class="btnrow"><button class="btn ghost" type="button" data-act="inv-line-add">Regel toevoegen</button></div></div>
     ${textField('Opmerking op deze factuur (mag leeg)', 'note', v.note, { span2: true, placeholder: kor ? '' : 'Bijvoorbeeld de reden als je geen btw rekent' })}
@@ -48,23 +50,32 @@ export function viewInvoiceForm(ctx) {
   return `${head(ctx, found ? 'Factuur wijzigen' : 'Nieuwe factuur', false)}<p class="lead">${kor ? 'Je past de KOR toe: er komt geen btw op de factuur, wel de vermelding van de regeling.' : 'Lumika rekent de btw uit en zet de factuur als verkoop in je omzet en btw.'}</p>${warning}${form}`;
 }
 
-/** The invoice as it will be printed, built from the same model as the PDF. */
+/** The invoice as it will be printed, built from the same model as the PDF and laid out the same way. */
 function sheet(model) {
-  const sellerLines = [model.seller.street, model.seller.city, model.seller.kvk && `KvK ${model.seller.kvk}`, model.seller.btw && `Btw ${model.seller.btw}`, model.seller.email, model.seller.iban && `IBAN ${formatIban(model.seller.iban)}`].filter(Boolean);
+  const seller = model.seller;
+  const groups = [
+    [seller.street, seller.city],
+    [seller.email, seller.phone],
+    [seller.kvk && `KVK: ${seller.kvk}`, seller.btw && `Btw: ${seller.btw}`, seller.iban && `Bank: ${formatIban(seller.iban)}`],
+  ].map((group) => group.filter(Boolean)).filter((group) => group.length > 0);
+  const sellerHtml = `<b>${esc(seller.name)}</b>${groups.map((group) => `<div class="invgroup">${group.map((t) => `<div>${esc(t)}</div>`).join('')}</div>`).join('')}`;
   const buyerLines = [model.buyer.address, model.buyer.city, model.buyer.btw && `Btw ${model.buyer.btw}`].filter(Boolean);
-  const meta = [['Factuurnummer', model.number], ['Factuurdatum', formatDate(model.date)], ['Leverdatum', formatDate(model.delivery)], ['Vervaldatum', formatDate(model.due)]];
+  const meta = [['Factuurdatum:', formatDate(model.date)], ['Vervaldatum:', formatDate(model.due)]];
+  if (model.delivery !== model.date) meta.splice(1, 0, ['Leverdatum:', formatDate(model.delivery)]);
+  const vatHead = model.kor ? '' : '<th class="n">Btw</th>';
   const lines = model.lines
-    .map((l) => `<tr><td>${esc(l.desc)}</td><td class="n">${esc(l.quantity)}</td><td class="n">${formatMoney(l.unit)}</td><td class="n">${formatMoney(l.amount)}</td></tr>`)
+    .map((l) => `<tr><td class="q">${esc(l.quantity)} x</td><td>${esc(l.desc)}${l.date ? `<div class="invlinedate">Datum: ${esc(formatDateLong(l.date))}</div>` : ''}</td><td class="n">${formatMoney(l.unit)}</td><td class="n">${formatMoney(l.amount)}</td>${model.kor ? '' : `<td class="n">${l.vat}%</td>`}</tr>`)
     .join('');
   const totals = model.kor
     ? `<tr class="strong"><td colspan="3">Totaal</td><td class="n">${formatMoney(model.totals.gross)}</td></tr>`
-    : `<tr><td colspan="3">Totaal excl. btw</td><td class="n">${formatMoney(model.totals.net)}</td></tr><tr><td colspan="3">Btw ${model.totals.rate}%</td><td class="n">${formatMoney(model.totals.vat)}</td></tr><tr class="strong"><td colspan="3">Totaal incl. btw</td><td class="n">${formatMoney(model.totals.gross)}</td></tr>`;
+    : `<tr><td colspan="3">Subtotaal</td><td class="n">${formatMoney(model.totals.net)}</td><td></td></tr><tr><td colspan="3">${model.totals.rate}% btw</td><td class="n">${formatMoney(model.totals.vat)}</td><td></td></tr><tr class="strong"><td colspan="3">Totaal</td><td class="n">${formatMoney(model.totals.gross)}</td><td></td></tr>`;
   const notes = [paymentText(model, formatDate), ...model.notes].map((t) => `<p>${esc(t)}</p>`).join('');
   return `<article class="invsheet" aria-label="Factuur ${esc(model.number)}">
-    <header class="invhead"><div><h2>${esc(model.seller.name || 'Factuur')}</h2>${sellerLines.map((t) => `<div class="muted">${esc(t)}</div>`).join('')}</div>
-    <div class="invmeta"><div class="invtitle2">Factuur</div>${meta.map(([k, val]) => `<div><span class="muted">${k}</span> <b>${esc(val)}</b></div>`).join('')}</div></header>
-    <section class="invto"><small class="muted">Factuur aan</small><b>${esc(model.buyer.name)}</b>${buyerLines.map((t) => `<div>${esc(t)}</div>`).join('')}</section>
-    <table class="invtable"><thead><tr><th>Omschrijving</th><th class="n">Aantal</th><th class="n">Prijs</th><th class="n">Bedrag</th></tr></thead><tbody>${lines}</tbody><tfoot>${totals}</tfoot></table>
+    <header class="invtop"><div class="invlogo">${seller.logo ? `<img src="${esc(seller.logo)}" alt="">` : ''}</div><div class="invseller">${sellerHtml}</div></header>
+    <section class="invto"><b>${esc(model.buyer.name)}</b>${buyerLines.map((t) => `<div>${esc(t)}</div>`).join('')}</section>
+    <section class="invtitlebar"><div><h2 class="invtitle2">Factuur ${esc(model.number)}</h2>${model.ref ? `<div class="invref"><b>Kenmerk:</b> ${esc(model.ref)}</div>` : ''}</div>
+    <div class="invmeta">${meta.map(([k, val]) => `<div><b>${k}</b><span>${esc(val)}</span></div>`).join('')}</div></section>
+    <table class="invtable"><thead><tr><th></th><th>Omschrijving</th><th class="n">Bedrag</th><th class="n">Totaal</th>${vatHead}</tr></thead><tbody>${lines}</tbody><tfoot>${totals}</tfoot></table>
     <section class="invnotes">${notes}</section></article>`;
 }
 

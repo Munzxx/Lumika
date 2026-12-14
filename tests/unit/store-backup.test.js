@@ -16,7 +16,7 @@ describe('backup', () => {
   test('the file says what it is', () => {
     const file = JSON.parse(buildBackup(sample(), new Date('2026-11-08T10:00:00Z')));
     assert.equal(file.app, 'lumika');
-    assert.equal(file.schemaVersion, 8);
+    assert.equal(file.schemaVersion, 9);
     assert.equal(file.exportedAt, '2026-11-08T10:00:00.000Z');
     assert.ok(file.appVersion);
   });
@@ -44,7 +44,7 @@ describe('backup', () => {
     ['a missing data section', JSON.stringify({ app: 'lumika' })],
     ['a list instead of an object', '[]'],
     ['a file that is too large', ' '.repeat(MAX_BACKUP_CHARS + 1)],
-    ['data from a newer version', JSON.stringify({ app: 'lumika', data: { schemaVersion: 9 } })],
+    ['data from a newer version', JSON.stringify({ app: 'lumika', data: { schemaVersion: 10 } })],
     ['an entry with a bad date', JSON.stringify({ app: 'lumika', data: { ...sample(), entries: [{ ...sale(), date: 'gisteren' }] } })],
   ];
   for (const [label, text] of refused) {

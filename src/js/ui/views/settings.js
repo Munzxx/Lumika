@@ -34,6 +34,7 @@ export function viewSettings(ctx) {
     <label class="f span2"><span>Straat en huisnummer</span><input name="street" maxlength="120" value="${esc(c.street)}" autocomplete="off"></label>
     <label class="f"><span>Postcode en plaats</span><input name="city" maxlength="80" value="${esc(c.city)}" autocomplete="off"></label>
     <label class="f"><span>E-mailadres</span><input name="email" maxlength="120" value="${esc(c.email)}" autocomplete="off"></label>
+    <label class="f"><span>Telefoonnummer (voor op de factuur)</span><input name="phone" maxlength="40" value="${esc(c.phone)}" autocomplete="off"></label>
     <label class="f span2"><span>IBAN (voor op de factuur)</span><input name="iban" maxlength="40" value="${esc(c.iban)}" autocomplete="off"></label>
     <label class="f span2"><span>Tekst onderaan elke factuur (mag leeg)</span><input name="invoiceNote" maxlength="300" value="${esc(c.invoiceNote)}" autocomplete="off"></label>
     <label class="f"><span>Betaaltermijn (dagen)</span><input type="number" name="payDays" min="0" max="365" step="1" value="${c.payDays}"></label>
@@ -42,6 +43,8 @@ export function viewSettings(ctx) {
     ${checkField('Geef verkopen automatisch een oplopend factuurnummer', 'autoNumber', c.autoNumber, true)}</div>
     <h2>Modules</h2>${modulesList(c.modules)}<p class="hint">Gegevens van een uitgeschakelde module blijven bewaard, maar tellen niet meer mee.</p>
     <p class="err" role="alert" hidden></p><div class="btnrow"><button class="btn" type="submit">Opslaan</button></div></form>
+    <section class="card"><h2>Logo op je facturen</h2>${c.logo ? `<div class="logoprev"><img src="${esc(c.logo)}" alt="Je logo"></div>` : '<p class="hint">Je hebt nog geen logo. Het komt linksboven op de factuur. Een JPEG of PNG is goed, Lumika maakt het zelf klein.</p>'}
+    <div class="btnrow"><label class="btn${c.logo ? ' ghost' : ''}" style="display:inline-flex;align-items:center;cursor:pointer">${c.logo ? 'Ander logo kiezen' : 'Logo kiezen'}<input type="file" accept="image/*" data-file="logo" hidden></label>${c.logo ? '<button class="btn ghost" type="button" data-act="logo-del">Logo verwijderen</button>' : ''}</div></section>
     ${restore}
     ${vaultSettings()}
     <section class="card"><h2>Je gegevens</h2><p class="hint">${store.mode === 'vault' ? 'Je gegevens staan in je kluis. Een back-up als los bestand is een extra zekerheid.' : 'Lumika bewaart alles in deze browser op dit apparaat, niet op een server. Wis je de browsergegevens of gebruik je een ander apparaat, dan zie je niets. Maak daarom regelmatig een back-up.'} Laatste back-up: ${lastBackup}.</p>
