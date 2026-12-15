@@ -59,16 +59,24 @@ function sellerBlock(seller) {
 
 const buyerLines = (buyer) => [buyer.address, buyer.city, buyer.btw && `Btw ${buyer.btw}`].filter(Boolean);
 
-/** The invoice as PDF bytes. */
-export function invoicePdf(model) {
-  const doc = new PdfDocument({ title: `Factuur ${model.number}`, author: model.seller.name });
+/**
+ * Draws one invoice on new pages of `doc`. `images` remembers logos that are already in the document, so a PDF with
+ * many invoices of the same seller holds the logo once.
+ */
+function drawInvoice(doc, model, images) {
+  const firstPage = doc.pages.length;
   const col = columns(model.kor);
   const descWidth = (model.kor ? col.unit - 60 : col.unit - 62) - DESC_X;
   let page = doc.addPage();
 
   // Logo, top left.
-  const logoBytes = jpegFromDataUrl(model.seller.logo);
-  const logo = logoBytes ? doc.addImage(logoBytes) : null;
+  let logo = null;
+  if (images.has(model.seller.logo)) logo = images.get(model.seller.logo);
+  else {
+    const logoBytes = jpegFromDataUrl(model.seller.logo);
+    logo = logoBytes ? doc.addImage(logoBytes) : null;
+    images.set(model.seller.logo, logo);
+  }
   if (logo) {
     const scale = Math.min(LOGO_BOX.width / logo.width, LOGO_BOX.height / logo.height, 1);
     page.image(logo, LEFT, 44, logo.width * scale, logo.height * scale);
@@ -177,13 +185,29 @@ export function invoicePdf(model) {
     y += 6;
   }
 
-  // With more than one page every page says which it is.
-  if (doc.pages.length > 1) {
-    doc.pages.forEach((p, i) => {
+  // With more than one page every page of this invoice says which it is.
+  const own = doc.pages.slice(firstPage);
+  if (own.length > 1) {
+    own.forEach((p, i) => {
       p.line(LEFT, 808, RIGHT, 808, { width: 0.4, color: LIGHT });
       p.text(model.seller.name, LEFT, 822, { size: 8, color: MUTED });
-      p.text(`Factuur ${model.number} · pagina ${i + 1} van ${doc.pages.length}`, RIGHT, 822, { size: 8, color: MUTED, align: 'right' });
+      p.text(`Factuur ${model.number} · pagina ${i + 1} van ${own.length}`, RIGHT, 822, { size: 8, color: MUTED, align: 'right' });
     });
   }
+}
+
+/** One invoice as PDF bytes. */
+export function invoicePdf(model) {
+  const doc = new PdfDocument({ title: `Factuur ${model.number}`, author: model.seller.name });
+  drawInvoice(doc, model, new Map());
+  return doc.toBytes();
+}
+
+/** Several invoices after each other in one PDF (each starts on a new page). */
+export function invoicesPdf(models) {
+  if (models.length === 1) return invoicePdf(models[0]);
+  const doc = new PdfDocument({ title: `${models.length} facturen`, author: models[0]?.seller.name ?? '' });
+  const images = new Map();
+  for (const model of models) drawInvoice(doc, model, images);
   return doc.toBytes();
 }

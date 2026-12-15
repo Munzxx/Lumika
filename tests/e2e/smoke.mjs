@@ -1414,6 +1414,192 @@ function sameFigures(name, actual, expected, tolerance) {
   await context.close();
 }
 
+// --- 5k. Verkopen: selectievakjes en acties op meerdere facturen -------------------------------------
+{
+  const company = { name: 'Testbedrijf', kvk: '12345678', btw: 'NL000000000B01', street: 'Teststraat 1', city: '1234 AB Teststad', email: 'info@example.com', iban: 'NL00TEST0000000000', invoiceNote: '', kor: false, payDays: 14, autoNumber: true, reservePct: 0, lastBackup: 0, modules: {} };
+  const inv = (id, number, date, due, mail, extra = {}) => ({
+    id, type: 'inc', date, party: `Klant ${number}`, desc: 'Advies', amount: 10000, vatRate: 21, number, status: 'open', paidDate: '', due, createdAt: 1, x: {},
+    invoice: { delivery: date, buyer: { address: '', city: '', email: mail, btw: '' }, lines: [{ desc: 'Advies', qty100: 100, unit: 10000 }], ref: `K-${number}` }, ...extra,
+  });
+  const entries = () => [
+    inv('sa', '2026-0001', '2026-10-01', '2026-10-15', 'a@example.com'),
+    inv('sb', '2026-0002', '2026-11-02', '2026-11-16', 'b@example.com'),
+    inv('sc', '2026-0003', '2026-10-20', '2026-11-03', 'c@example.com', { status: 'paid', paidDate: '2026-10-25' }),
+    { id: 'sd', type: 'inc', date: '2026-11-04', party: 'Webshopklant', desc: 'Bestelling', amount: 5000, vatRate: 21, number: '', status: 'open', paidDate: '', due: '2026-11-18', createdAt: 1, x: {} },
+  ];
+  const seed = () => ({ schemaVersion: 9, setup: true, demo: false, company, contacts: [], entries: entries(), recurring: [], bankLines: [], importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {}, opening: { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 } });
+  const initFor = () => `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', ${JSON.stringify(JSON.stringify(seed()))});`;
+  const wireGmail = async (context) => {
+    const gmail = { requests: [] };
+    await context.route('https://accounts.google.com/gsi/client', (route) =>
+      route.fulfill({ contentType: 'text/javascript', body: `window.google = { accounts: { oauth2: { initTokenClient: (cfg) => ({ requestAccessToken: () => { setTimeout(() => cfg.callback({ access_token: 'mail-token', expires_in: 3600, scope: cfg.scope }), 20); } }) } } };` }));
+    await context.route('https://gmail.googleapis.com/**', (route) => {
+      gmail.requests.push(route.request().postData());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'm1', threadId: 't1' }) });
+    });
+    return gmail;
+  };
+  const rawTo = (body) => /^To: (.+)$/m.exec(Buffer.from(JSON.parse(body).raw, 'base64url').toString('latin1'))?.[1];
+  const tick = (page, id) => page.click(`input[data-act=sel-toggle][data-id=${id}]`);
+  const barText = async (page) => flat(await page.locator('[data-salesbar]').innerText());
+
+  // overview, ticking, filters
+  {
+    const { context, page } = await open({ init: initFor() });
+    await go(page, 'verkoop');
+    eq('verkopen: vier rijen met een selectievak', await page.locator('input[data-act=sel-toggle]').count(), 4);
+    const text = flat(await page.locator('#view table').innerText());
+    check('verkopen: statussen Verlopen, Openstaand en Betaald', text.includes('Verlopen') && text.includes('Openstaand') && text.includes('Betaald'), text);
+    check('verkopen: kenmerk staat in de lijst', text.includes('K-2026-0001'));
+    check('verkopen: nummer van een factuur is een link naar de factuur', (await page.locator('#view table a[href^="#factuurweergave/"]').count()) === 3);
+    check('verkopen: zonder selectie uitleg en geen knoppen', (await barText(page)).includes('Vink verkopen aan') && (await page.locator('[data-salesbar] button').count()) === 0);
+    await tick(page, 'sa');
+    await tick(page, 'sb');
+    check('verkopen: twee aangevinkt, bedrag in de balk', (await barText(page)).includes('2 geselecteerd') && (await barText(page)).includes('242,00'), await barText(page));
+    check('verkopen: Mailen en PDF tellen de facturen', (await barText(page)).includes('Mailen (2)') && (await barText(page)).includes('PDF downloaden (2)'));
+    await page.click('input[data-act=sel-all]');
+    check('verkopen: alles selecteren', (await barText(page)).includes('4 geselecteerd'));
+    check('verkopen: webshopverkoop is geen factuur: Mailen (3)', (await barText(page)).includes('Mailen (3)') && (await barText(page)).includes('3 van de 4'));
+    await page.click('input[data-act=sel-all]');
+    check('verkopen: alles weer uit', (await barText(page)).includes('Vink verkopen aan'));
+    await tick(page, 'sd');
+    check('verkopen: alleen een verkoop zonder factuur: Mailen uit', (await page.locator('[data-act=sel-mail][disabled]').count()) === 1 && (await page.locator('[data-act=sel-pdf][disabled]').count()) === 1);
+    await page.click('[data-act=filter][data-f=late]');
+    eq('verkopen: filter Verlopen toont een rij', await page.locator('input[data-act=sel-toggle]').count(), 1);
+    check('verkopen: filter wisselen wist de selectie', (await barText(page)).includes('Vink verkopen aan'));
+    await page.click('[data-act=filter][data-f=open]');
+    eq('verkopen: filter Niet betaald toont drie rijen', await page.locator('input[data-act=sel-toggle]').count(), 3);
+    await page.click('[data-act=filter][data-f=paid]');
+    eq('verkopen: filter Betaald toont een rij', await page.locator('input[data-act=sel-toggle]').count(), 1);
+    await context.close();
+  }
+
+  // csv and pdf of the ticked ones
+  {
+    const { context, page } = await open({ init: initFor() });
+    await go(page, 'verkoop');
+    await page.click('input[data-act=sel-all]');
+    const [csv] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=sel-csv]')]);
+    await csv.saveAs(join(tmp, 'verkopen.csv'));
+    const rows = readFileSync(join(tmp, 'verkopen.csv'), 'utf8').replace(/^\uFEFF/, '').split('\r\n');
+    eq('csv: kop en vier rijen', rows.length, 5);
+    check('csv: bedragen en status kloppen', rows.some((r) => r.startsWith('2026-0001;K-2026-0001;2026-10-01;2026-10-15;Klant 2026-0001;Advies;100,00;21,00;121,00;Verlopen;;')), rows.join(' | '));
+    check('csv: betaalde factuur met betaaldatum', rows.some((r) => r.includes(';Betaald;2026-10-25;')));
+    await page.click('input[data-act=sel-all]');
+    await tick(page, 'sa');
+    await tick(page, 'sb');
+    await tick(page, 'sc');
+    const [pdf] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=sel-pdf]')]);
+    eq('pdf: een bestand voor alle facturen', pdf.suggestedFilename(), 'facturen-3.pdf');
+    await pdf.saveAs(join(tmp, 'facturen.pdf'));
+    const bytes = readFileSync(join(tmp, 'facturen.pdf')).toString('latin1');
+    check('pdf: drie pagina\'s met elk een eigen nummer', /\/Count 3 /.test(bytes) && ['2026-0001', '2026-0002', '2026-0003'].every((n) => bytes.toLowerCase().includes(Buffer.from(`Factuur ${n}`, 'latin1').toString('hex'))));
+    await context.close();
+  }
+
+  // paid, delete
+  {
+    const { context, page } = await open({ init: initFor() });
+    await go(page, 'verkoop');
+    await tick(page, 'sa');
+    await tick(page, 'sb');
+    await tick(page, 'sc');
+    await page.click('[data-act=sel-paid]');
+    await page.waitForTimeout(150);
+    let data = await stored(page);
+    const byId = (id) => data.entries.find((e) => e.id === id);
+    check('betaald: twee openstaande zijn betaald met de datum van vandaag', byId('sa').status === 'paid' && byId('sb').status === 'paid' && byId('sa').paidDate === '2026-11-08', JSON.stringify([byId('sa').paidDate, byId('sb').status]));
+    eq('betaald: een eerdere betaaldatum blijft', byId('sc').paidDate, '2026-10-25');
+    eq('betaald: de verkoop die niet was aangevinkt blijft open', byId('sd').status, 'open');
+    check('betaald: melding', flat(await page.locator('#toast').innerText()).includes('2 verkopen als betaald'));
+
+    check('betaald: selectie blijft staan na de actie', (await barText(page)).includes('3 geselecteerd'));
+    await page.click('[data-act=sel-clear]');
+    await tick(page, 'sd');
+    await tick(page, 'sc');
+    await page.click('[data-act=sel-del]');
+    check('verwijderen: eerst een vraag', (await barText(page)).includes('Deze 2 verkopen verwijderen?') && (await barText(page)).includes('Dit kun je niet terugdraaien'));
+    await page.click('[data-act=sel-del-no]');
+    eq('verwijderen: Nee laat alles staan', (await stored(page)).entries.length, 4);
+    await page.click('[data-act=sel-del]');
+    await page.click('[data-act=sel-del-yes]');
+    await page.waitForTimeout(150);
+    data = await stored(page);
+    check('verwijderen: alleen de aangevinkte zijn weg', data.entries.length === 2 && data.entries.every((e) => e.id === 'sa' || e.id === 'sb'));
+    eq('verwijderen: rijen op het scherm', await page.locator('input[data-act=sel-toggle]').count(), 2);
+    check('verwijderen: selectie is leeg', (await barText(page)).includes('Vink verkopen aan'));
+    await context.close();
+  }
+
+  // mailing one by one: send, then skip
+  {
+    const { context, page } = await open({ init: initFor() });
+    const gmail = await wireGmail(context);
+    await go(page, 'verkoop');
+    await tick(page, 'sa');
+    await tick(page, 'sb');
+    await page.click('[data-act=sel-mail]');
+    await page.waitForSelector('[data-mail=to]');
+    check('mailen meerdere: eerste venster is 1 van 2', flat(await page.locator('.modal h2').innerText()).includes('1 van 2'));
+    eq('mailen meerdere: adres van de eerste', await page.inputValue('[data-mail=to]'), 'a@example.com');
+    eq('mailen meerdere: er wordt niets verstuurd voor het klikken', gmail.requests.length, 0);
+    await page.click('[data-act=mail-send]');
+    await page.waitForFunction(() => /2 van 2/.test(document.querySelector('.modal h2')?.textContent ?? ''));
+    eq('mailen meerdere: tweede venster heeft het adres van de tweede', await page.inputValue('[data-mail=to]'), 'b@example.com');
+    check('mailen meerdere: laatste heeft geen Overslaan', (await page.locator('[data-act=mail-skip]').count()) === 0);
+    await page.click('[data-act=mail-send]');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    eq('mailen meerdere: twee berichten', gmail.requests.length, 2);
+    check('mailen meerdere: naar beide klanten', rawTo(gmail.requests[0]) === 'a@example.com' && rawTo(gmail.requests[1]) === 'b@example.com');
+    const data = await stored(page);
+    check('mailen meerdere: beide facturen als verstuurd bewaard', data.entries.filter((e) => e.invoice?.sentAt).length === 2);
+    check('mailen meerdere: melding', flat(await page.locator('#toast').innerText()).includes('2 van 2 facturen verstuurd'));
+    check('mailen meerdere: lijst toont Gemaild op', flat(await page.locator('#view table').innerText()).includes('Gemaild op 8 nov 2026'));
+    await context.close();
+  }
+  {
+    const { context, page } = await open({ init: initFor() });
+    const gmail = await wireGmail(context);
+    await go(page, 'verkoop');
+    await tick(page, 'sa');
+    await tick(page, 'sb');
+    await page.click('[data-act=sel-mail]');
+    await page.waitForSelector('[data-mail=to]');
+    await page.click('[data-act=mail-skip]');
+    await page.waitForFunction(() => /2 van 2/.test(document.querySelector('.modal h2')?.textContent ?? ''));
+    await page.click('[data-act=mail-send]');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    eq('mailen overslaan: een bericht', gmail.requests.length, 1);
+    eq('mailen overslaan: naar de tweede klant', rawTo(gmail.requests[0]), 'b@example.com');
+    const data = await stored(page);
+    check('mailen overslaan: alleen de verstuurde is gemarkeerd', !data.entries.find((e) => e.id === 'sa').invoice.sentAt && Boolean(data.entries.find((e) => e.id === 'sb').invoice.sentAt));
+    await context.close();
+  }
+  {
+    const { context, page } = await open({ init: initFor() });
+    const gmail = await wireGmail(context);
+    await go(page, 'verkoop');
+    await tick(page, 'sa');
+    await tick(page, 'sb');
+    await page.click('[data-act=sel-mail]');
+    await page.waitForSelector('[data-mail=to]');
+    await page.keyboard.press('Escape');
+    check('mailen stoppen: Escape sluit en er is niets verstuurd', (await page.locator('.modal').count()) === 0 && gmail.requests.length === 0);
+    await context.close();
+  }
+
+  // phone: the list and the bar fit
+  {
+    const { context, page } = await open({ viewport: { width: 390, height: 844 }, init: initFor() });
+    await go(page, 'verkoop');
+    await page.click('input[data-act=sel-all]');
+    eq('verkopen telefoon: zonder horizontaal scrollen', (await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1, true);
+    const box = await page.locator('[data-salesbar] .selbar').boundingBox();
+    check('verkopen telefoon: balk past op het scherm', box.x >= 0 && box.x + box.width <= 391, JSON.stringify(box));
+    await context.close();
+  }
+}
+
 // --- 6. Whole-app sanity ------------------------------------------------------------------------
 eq('geen scriptfouten in de browser', pageErrors.join(' | '), '');
 

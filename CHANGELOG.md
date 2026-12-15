@@ -1,5 +1,31 @@
 # Wijzigingen
 
+## 8.3.0 (2026-12-15)
+
+Nieuw: **het overzicht van je verkopen en facturen met selectievakjes**, naar het voorbeeld van Moneybird. Geen schemawijziging: je kunt gewoon terug naar 8.2.
+
+### Nieuw
+
+- **Overzicht**: kolommen Nr. (een link naar de factuur), Kenmerk, Datum, Klant, bedragen en Status. De status heet nu *Openstaand*, *Verlopen* (de vervaldatum is voorbij) of *Betaald*. Onder een gemailde factuur staat *Gemaild op …*. Het filter heeft Alles, Niet betaald, Verlopen en Betaald.
+- **Selectievakje bij elke verkoop** en een vakje bovenaan om alles te kiezen. Zodra je iets aanvinkt verschijnt een balk met het aantal, het totaalbedrag en de acties. De balk verandert zonder dat de pagina opnieuw wordt getekend, dus je blijft waar je was.
+- **Markeer als betaald**: alles wat je koos en nog openstond wordt betaald op vandaag. Een eerdere betaaldatum blijft staan.
+- **Mailen**: de facturen komen een voor een in het mailvenster (*1 van 3*). Je ziet en wijzigt elk bericht voordat je op Versturen klikt, kunt een factuur overslaan of stoppen. Er wordt niets verstuurd zonder jouw klik. Na elke verzonden mail bewaart Lumika de verzenddatum.
+- **PDF downloaden**: een PDF met alle gekozen facturen achter elkaar, elke op een eigen pagina met eigen paginanummers. Bij één factuur is het gewoon die factuur.
+- **Exporteren (CSV)**: de gekozen verkopen met nummer, kenmerk, datums, klant, bedrag excl. en incl. btw, status, betaaldatum en verzenddatum.
+- **Verwijderen**: eerst een vraag met het aantal; ook de koppeling met een bankregel wordt losgemaakt. Is een factuur al gemaild, dan zegt de vraag dat erbij.
+- Een verkoop die geen factuur van Lumika is (bijvoorbeeld een webshopbestelling) kun je wel als betaald markeren, exporteren en verwijderen; mailen en PDF gelden alleen voor facturen en de balk zegt voor hoeveel.
+- De knop **+ Factuur toevoegen** staat bovenaan; het snelle formulier voor een verkoop zonder factuur staat onder het overzicht (knop *Snel een verkoop boeken* springt ernaartoe).
+
+### Technisch
+
+- `domain/sales-list.js` (status, markeer als betaald, CSV), `ui/sales-actions.js`, `ui/remove.js` (verwijderen uit `actions.js` gehaald zodat meerdere plekken het gebruiken), `invoicesPdf` in `pdf/invoice.js` (meerdere facturen in een document, het logo wordt maar een keer ingesloten) en een wachtrij in het mailvenster (`openMail`).
+- **Tests:** 8 nieuwe unit-tests (490 in totaal) en 46 nieuwe browsercontroles (445 in totaal): selecteren en filteren, CSV, gecombineerde PDF, betaald, verwijderen met vraag, mailen een voor een met en zonder overslaan, telefoonbreedte.
+
+### Bewust nog niet
+
+- Het instellingenmenu met standaardteksten, nummering en betaaltermijn (8.4).
+- Losse PDF-bestanden per factuur in een keer (op een telefoon is een gecombineerd bestand handiger).
+
 ## 8.2.0 (2026-12-14)
 
 Nieuw: **de factuur in een nieuwe opmaak**, naar het voorbeeld dat je me liet zien. Schema 9: zie hieronder.

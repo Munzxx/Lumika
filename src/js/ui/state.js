@@ -8,7 +8,9 @@ export const state = {
   year: yearOf(today()),
   edit: null, // id of the item loaded into a form
   confirm: null, // id (or keyword) of a delete that waits for "Ja"
-  filter: 'all', // sales list filter
+  filter: 'all', // sales list filter: all | open (not paid) | late | paid
+  selected: [], // sales page: ids of the ticked sales
+  selConfirm: false, // sales page: the delete of the ticked sales waits for "Ja"
   restore: null, // parsed backup waiting for confirmation
   held: [], // recurring items with many waiting bookings, waiting for confirmation
   pending: null, // {message, apply} from a form that asks for confirmation
@@ -26,7 +28,7 @@ export const state = {
   widgetsOpen: false, // dashboard: the panel to choose widgets is open
   tx: { q: '', period: 'all', from: '', to: '', status: 'all', min: '', max: '', limit: 100, modal: null }, // bank page: filters and the open link window
   report: { kind: 'month', sel: -1, closed: new Set(['equity']), compare: false }, // reports: period kind, chosen period on a phone (-1 = automatic), collapsed groups, comparison with last year
-  mail: null, // invoice view: the window to mail an invoice ({id, to, subject, body, busy, error}); lives in memory only
+  mail: null, // the window to mail an invoice ({id, to, subject, body, busy, error, queue, position, total, sent}); lives in memory only
   toastTimer: 0,
 };
 
@@ -40,4 +42,6 @@ export function resetTransient() {
   state.pending = null;
   state.tx.modal = null;
   state.mail = null;
+  state.selected = [];
+  state.selConfirm = false;
 }

@@ -10,7 +10,7 @@ import { parseMoney } from '../core/money.js';
 import { rememberCustomer } from '../domain/contacts.js';
 import { invoiceModel, invoiceNet, isInvoice, parseQuantity } from '../domain/invoice.js';
 import { nextNumber } from '../domain/numbering.js';
-import { invoicePdf } from '../pdf/invoice.js';
+import { invoicePdf, invoicesPdf } from '../pdf/invoice.js';
 import { store } from '../store/instance.js';
 import { $ } from './dom.js';
 import { saveBytes } from './files.js';
@@ -118,6 +118,15 @@ export function invoiceFile(id) {
   const entry = store.data.entries.find((e) => e.id === id && isInvoice(e));
   if (!entry) return null;
   return { name: fileName(entry.number), bytes: invoicePdf(invoiceModel(store.data, entry)), number: entry.number };
+}
+
+/** One PDF with these invoices after each other (ids that are no invoice are skipped). */
+export function invoicesFile(ids) {
+  const entries = store.data.entries.filter((e) => ids.includes(e.id) && isInvoice(e));
+  if (entries.length === 0) return null;
+  if (entries.length === 1) return invoiceFile(entries[0].id);
+  const bytes = invoicesPdf(entries.map((e) => invoiceModel(store.data, e)));
+  return { name: `facturen-${entries.length}.pdf`, bytes, number: '' };
 }
 
 export const INVOICE_ACTIONS = {

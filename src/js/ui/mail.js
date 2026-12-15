@@ -47,12 +47,33 @@ async function deliver(mail) {
   return entry;
 }
 
+/**
+ * Opens the window for the first of these invoices. The others wait in `queue` and follow one by one, each after the
+ * person has looked at it: nothing is sent without a click on "Versturen" in its own window.
+ */
+export function openMail(ids, sent = 0, total = ids.length) {
+  const [id, ...queue] = ids.filter((one) => findInvoice(one));
+  const entry = findInvoice(id);
+  if (!entry) {
+    state.mail = null;
+    return false;
+  }
+  state.mail = { id, ...defaultMail(invoiceModel(store.data, entry)), busy: false, error: '', queue, position: total - queue.length, total, sent };
+  return true;
+}
+
 export const MAIL_ACTIONS = {
   'inv-mail': (id) => {
-    const entry = findInvoice(id);
-    if (!entry) return;
+    if (!findInvoice(id)) return;
     preloadGoogle(); // so the permission pop-up can open at once when the person clicks "Versturen"
-    state.mail = { id, ...defaultMail(invoiceModel(store.data, entry)), busy: false, error: '' };
+    openMail([id]);
+    render();
+    document.querySelector('[data-mail=to]')?.focus();
+  },
+  'mail-skip': () => {
+    const mail = state.mail;
+    if (!mail || mail.busy) return;
+    if (!openMail(mail.queue, mail.sent, mail.total)) state.mail = null;
     render();
     document.querySelector('[data-mail=to]')?.focus();
   },
@@ -76,8 +97,15 @@ export const MAIL_ACTIONS = {
     ready
       .then(() => deliver(mail))
       .then(() => {
+        const sent = mail.sent + 1;
+        if (mail.queue.length > 0 && openMail(mail.queue, sent, mail.total)) {
+          store.save();
+          render();
+          document.querySelector('[data-mail=to]')?.focus();
+          return;
+        }
         state.mail = null;
-        finish(`Factuur verstuurd naar ${mail.to.trim()}`);
+        finish(mail.total > 1 ? `${sent} van ${mail.total} facturen verstuurd` : `Factuur verstuurd naar ${mail.to.trim()}`);
       })
       .catch((error) => {
         mail.busy = false;

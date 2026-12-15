@@ -186,3 +186,15 @@ button.tag{cursor:pointer}
   main{padding-bottom:84px}
   .thumb{width:72px;height:96px}
 }
+
+/* Sales overview: ticking sales and the bar with actions */
+.saleslist .pick{width:2.2rem;text-align:center}
+.saleslist input[type=checkbox]{width:1.1rem;height:1.1rem;cursor:pointer}
+.saleslist tr.picked td{background:var(--accent-bg,rgba(0,0,0,.04))}
+.selbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.selbar.danger{border-color:var(--bad);background:var(--bad-bg)}
+.selbar .btnrow{flex-wrap:wrap}
+.sub-h{font-size:1.05rem;margin:1.5rem 0 .25rem}
+.saleslist .show-sm{display:none}
+.saleslist td:nth-child(5){min-width:9rem}
+@media (max-width:760px){.saleslist .hide-sm{display:none}.saleslist .show-sm{display:block}}

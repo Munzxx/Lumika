@@ -45,6 +45,8 @@ export function registerEvents() {
     const target = event.target;
     if (target.matches('[data-yr]')) {
       state.year = Number(target.value);
+      state.selected = [];
+      state.selConfirm = false;
       state.report.sel = -1;
       state.edit = null;
       state.confirm = null;

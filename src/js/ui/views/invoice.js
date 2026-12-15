@@ -80,20 +80,20 @@ function sheet(model) {
 }
 
 /** The window to mail the invoice. The text is the person's to change; nothing is sent before "Versturen". */
-function mailWindow(ctx, entry) {
+export function mailWindow(ctx, entry) {
   const m = ctx.state.mail;
   if (!m || m.id !== entry.id) return '';
   const sent = entry.invoice.sentAt ? `<p class="banner info" role="status"><span>Deze factuur is al verstuurd op ${esc(formatDate(todayIso(new Date(entry.invoice.sentAt))))}. Je kunt hem opnieuw versturen.</span></p>` : '';
   return `<div class="modal-back noprint" data-act="mail-close"></div>
     <div class="modal noprint" role="dialog" aria-modal="true" aria-label="Factuur mailen">
-      <div class="modal-head"><h2>Factuur mailen</h2><button class="btn ghost small" type="button" data-act="mail-close"${m.busy ? ' disabled' : ''}>Sluiten</button></div>
+      <div class="modal-head"><h2>Factuur mailen${m.total > 1 ? ` (${m.position} van ${m.total})` : ''}</h2><button class="btn ghost small" type="button" data-act="mail-close"${m.busy ? ' disabled' : ''}>Sluiten</button></div>
       <div class="modal-body">${sent}
         <label class="f"><span>Aan</span><input type="email" data-mail="to" value="${esc(m.to)}" maxlength="254" autocomplete="off" placeholder="naam@bedrijf.nl"${m.busy ? ' disabled' : ''}></label>
         <label class="f"><span>Onderwerp</span><input data-mail="subject" value="${esc(m.subject)}" maxlength="200" autocomplete="off"${m.busy ? ' disabled' : ''}></label>
         <label class="f"><span>Bericht</span><textarea data-mail="body" rows="9" maxlength="5000"${m.busy ? ' disabled' : ''}>${esc(m.body)}</textarea></label>
         <p class="muted">De factuur gaat als PDF in de bijlage mee. De mail wordt verstuurd vanaf je eigen Gmail-adres en staat daarna ook in je map Verzonden. De eerste keer vraagt Google om toestemming om te mailen.</p>
         ${m.error ? `<p class="err" role="alert">${esc(m.error)}</p>` : ''}
-        <div class="actions"><button class="btn" type="button" data-act="mail-send"${m.busy ? ' disabled' : ''}>${m.busy ? 'Bezig met versturen…' : 'Versturen'}</button><button class="btn ghost" type="button" data-act="mail-close"${m.busy ? ' disabled' : ''}>Annuleren</button></div>
+        <div class="actions"><button class="btn" type="button" data-act="mail-send"${m.busy ? ' disabled' : ''}>${m.busy ? 'Bezig met versturen…' : 'Versturen'}</button>${m.queue.length ? `<button class="btn ghost" type="button" data-act="mail-skip"${m.busy ? ' disabled' : ''}>Deze overslaan</button>` : ''}<button class="btn ghost" type="button" data-act="mail-close"${m.busy ? ' disabled' : ''}>${m.total > 1 ? 'Stoppen' : 'Annuleren'}</button></div>
       </div></div>`;
 }
 

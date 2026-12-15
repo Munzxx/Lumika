@@ -1,14 +1,13 @@
 // Click actions (buttons with data-act). Each one changes data or interface state, then redraws.
 
-import { releaseBankLines, releaseVatLine } from '../domain/bank-lines.js';
+import { releaseBankLines } from '../domain/bank-lines.js';
 import { buildDemoData } from '../demo/demo-data.js';
 import { nowMs, today } from '../core/clock.js';
-import { findById, removeById } from '../core/collections.js';
+import { findById } from '../core/collections.js';
 import { yearOf } from '../core/dates.js';
 import { buildYearCsv } from '../domain/export.js';
 import { isInvoice } from '../domain/invoice.js';
 import { autoGenerate, generateFor } from '../domain/recurring.js';
-import { allModules } from '../modules/registry.js';
 import { linkReceipt, releaseReceipts, receiptsOf, removeReceipt, unlinkReceipt } from '../domain/receipts.js';
 import { buildBackup, parseBackupFile } from '../store/backup.js';
 import { DataError } from '../store/readers.js';
@@ -23,30 +22,17 @@ import { INVOICE_ACTIONS } from './invoices.js';
 import { LOGO_ACTIONS } from './logo.js';
 import { MAIL_ACTIONS } from './mail.js';
 import { REPORT_ACTIONS } from './report-actions.js';
+import { SALES_ACTIONS } from './sales-actions.js';
 import { TX_ACTIONS } from './transactions.js';
 import { VAULT_ACTIONS } from './vault-actions.js';
 import { forgetAllPhotos, forgetPhoto } from './photo-dom.js';
 import { dropPhoto } from './receipts.js';
+import { removeItem } from './remove.js';
 import { saveFile } from './files.js';
 import { render } from './render.js';
 import { finish } from './submit.js';
 import { state } from './state.js';
 import { toast } from './toast.js';
-
-function removeItem(data, id) {
-  releaseVatLine(data, findById(data.vatPayments, id));
-  for (const list of [data.entries, data.recurring, data.contacts, data.importRules, data.vatPayments]) {
-    if (removeById(list, id)) return;
-  }
-  for (const mod of allModules()) {
-    for (const list of mod.collections?.(data) ?? []) {
-      if (removeById(list, id)) {
-        mod.onRemove?.(id, data);
-        return;
-      }
-    }
-  }
-}
 
 /** Makes `data` the app's data, then books whatever recurring bookings are due. */
 function adopt(data, photos = {}) {
@@ -167,6 +153,7 @@ const ACTIONS = {
   ...VAULT_ACTIONS,
   ...INVOICE_ACTIONS,
   ...MAIL_ACTIONS,
+  ...SALES_ACTIONS,
   ...LOGO_ACTIONS,
   edit: (id) => {
     // An invoice is changed on the invoice form, which keeps its lines and the total together.
@@ -218,6 +205,8 @@ const ACTIONS = {
   },
   filter: (_id, button) => {
     state.filter = button.dataset.f;
+    state.selected = [];
+    state.selConfirm = false;
     render();
   },
   'goto-open': () => {
