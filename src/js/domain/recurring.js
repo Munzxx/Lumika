@@ -11,7 +11,7 @@ import {
 import { addDays, addMonths, monthName, parseIso } from '../core/dates.js';
 import { nowMs } from '../core/clock.js';
 import { newId } from '../core/ids.js';
-import { nextNumber } from './numbering.js';
+import { nextInvoiceNumber } from './numbering.js';
 
 export const sequenceDate = (item, k) => addMonths(item.start, RECURRING_STEPS[item.every] * k);
 
@@ -61,7 +61,7 @@ export function createFromRecurring(data, item, date) {
   };
   if (item.kind === 'inc') {
     const entry = { ...base, type: 'inc', status: 'open', paidDate: '', due: addDays(date, data.company.payDays), number: '' };
-    if (data.company.autoNumber) entry.number = nextNumber(data.entries, parseIso(date).year);
+    if (data.company.autoNumber) entry.number = nextInvoiceNumber(data, parseIso(date).year);
     data.entries.push(entry);
   } else {
     data.entries.push({ ...base, type: 'exp', cat: item.cat, bizPct: item.bizPct, receipt: false, auto: true });

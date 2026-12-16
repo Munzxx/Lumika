@@ -218,14 +218,14 @@ describe('bank control', () => {
 describe('schema 7', () => {
   test('older data gets an empty opening balance and no btw payments', () => {
     const data = parseData({ ...dataWith(), schemaVersion: 6, opening: undefined, vatPayments: undefined });
-    assert.equal(data.schemaVersion, 9);
+    assert.equal(data.schemaVersion, 10);
     assert.deepEqual(data.opening, { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 });
     assert.deepEqual(data.vatPayments, []);
   });
 
   test('migrating version 5 and 2 reaches version 7', () => {
-    assert.equal(migrate({ ...dataWith(), schemaVersion: 5 }).schemaVersion, 9);
-    assert.equal(migrate({ ...dataWith(), schemaVersion: 2 }).schemaVersion, 9);
+    assert.equal(migrate({ ...dataWith(), schemaVersion: 5 }).schemaVersion, 10);
+    assert.equal(migrate({ ...dataWith(), schemaVersion: 2 }).schemaVersion, 10);
   });
 
   test('the opening balance and btw payments are validated', () => {

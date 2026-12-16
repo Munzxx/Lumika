@@ -1,4 +1,4 @@
-// The shape of stored data (schema version 8), the migrations from versions 1 to 7, and validation.
+// The shape of stored data (schema version 10), the migrations from versions 1 to 9, and validation.
 // Anything that comes from storage or from a backup file passes through parseData() before use.
 
 import {
@@ -12,8 +12,10 @@ import {
   PRIVATE_DIRECTIONS,
   RECURRING_STEPS,
   SCHEMA_VERSION,
+  TEXT_LIMITS,
   VAT_RATES,
 } from '../constants.js';
+import { DEFAULT_NUMBER_FORMAT, NUMBER_DIGITS, formatProblem } from '../domain/numbering.js';
 import { allModules } from '../modules/registry.js';
 import { DataError, isPlainObject, readers } from './readers.js';
 
@@ -39,6 +41,15 @@ export function defaultData() {
       email: '',
       iban: '',
       invoiceNote: '',
+      payText: '',
+      mailSubject: '',
+      mailBody: '',
+      korText: '',
+      zeroText: '',
+      numberFormat: DEFAULT_NUMBER_FORMAT,
+      numberDigits: NUMBER_DIGITS.default,
+      numberStart: 1,
+      numberStartYear: 0,
       phone: '',
       logo: '',
       kor: false,
@@ -224,8 +235,17 @@ function migrateV8(old) {
   return { ...old, schemaVersion: 9 };
 }
 
+/**
+ * Version 9 to 10: the company can have standard texts (`payText`, `mailSubject`, `mailBody`, `korText`, `zeroText`) and
+ * settings for the invoice numbers (`numberFormat`, `numberDigits`, `numberStart`, `numberStartYear`). All are optional
+ * with the old behaviour as default, so only the version changes (an older Lumika then refuses these data).
+ */
+function migrateV9(old) {
+  return { ...old, schemaVersion: 10 };
+}
+
 /** Each step brings data of one version up to the next. */
-const MIGRATION_STEPS = { 2: migrateV2, 3: migrateV3, 4: migrateV4, 5: migrateV5, 6: migrateV6, 7: migrateV7, 8: migrateV8 };
+const MIGRATION_STEPS = { 2: migrateV2, 3: migrateV3, 4: migrateV4, 5: migrateV5, 6: migrateV6, 7: migrateV7, 8: migrateV8, 9: migrateV9 };
 
 /** Brings stored data of any supported version up to the current schema, or throws. */
 export function migrate(raw) {
@@ -260,6 +280,15 @@ function readCompany(raw, path) {
     email: string(c.email, `${path}.email`, 120),
     iban: string(c.iban, `${path}.iban`, 40),
     invoiceNote: string(c.invoiceNote, `${path}.invoiceNote`, MAX_TEXT.note),
+    payText: string(c.payText, `${path}.payText`, TEXT_LIMITS.payText),
+    mailSubject: string(c.mailSubject, `${path}.mailSubject`, TEXT_LIMITS.mailSubject),
+    mailBody: string(c.mailBody, `${path}.mailBody`, TEXT_LIMITS.mailBody),
+    korText: string(c.korText, `${path}.korText`, TEXT_LIMITS.korText),
+    zeroText: string(c.zeroText, `${path}.zeroText`, TEXT_LIMITS.zeroText),
+    numberFormat: readNumberFormat(c.numberFormat, c.numberDigits, `${path}.numberFormat`),
+    numberDigits: c.numberDigits === undefined ? NUMBER_DIGITS.default : int(c.numberDigits, `${path}.numberDigits`, { min: NUMBER_DIGITS.min, max: NUMBER_DIGITS.max }),
+    numberStart: c.numberStart === undefined ? 1 : int(c.numberStart, `${path}.numberStart`, { min: 1, max: 999_999_999 }),
+    numberStartYear: c.numberStartYear === undefined ? 0 : int(c.numberStartYear, `${path}.numberStartYear`, { min: 0, max: 9999 }),
     phone: string(c.phone, `${path}.phone`, 40),
     logo: readLogo(c.logo, `${path}.logo`),
     kor: c.kor === undefined ? false : bool(c.kor, `${path}.kor`),
@@ -269,6 +298,15 @@ function readCompany(raw, path) {
     lastBackup: timestamp(c.lastBackup, `${path}.lastBackup`),
     modules,
   };
+}
+
+/** The format of the invoice numbers; empty or missing means the standard one. */
+function readNumberFormat(value, digits, path) {
+  if (value === undefined || value === '') return DEFAULT_NUMBER_FORMAT;
+  const text = string(value, path, TEXT_LIMITS.numberFormat);
+  const problem = formatProblem(text, digits === undefined ? NUMBER_DIGITS.default : Number(digits));
+  if (problem) throw new DataError(`${path}: ${problem}`);
+  return text;
 }
 
 /** The logo is a JPEG as a base64 data URL; anything else (or something too large) is refused. */

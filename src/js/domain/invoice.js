@@ -7,6 +7,7 @@ import { INVOICE_LIMITS } from '../constants.js';
 import { addDays } from '../core/dates.js';
 import { formatMoney, roundHalfAway, sumOf } from '../core/money.js';
 import { formatReference, paymentReference } from './reference.js';
+import { fillTemplate } from './templates.js';
 import { saleAmounts } from './vat.js';
 
 /** Text printed on an invoice of a business that applies the KOR (no btw on the invoice, but this statement). */
@@ -61,7 +62,8 @@ export function invoiceModel(data, entry) {
   const due = entry.due || addDays(entry.date, company.payDays);
   const lines = inv.lines.map((line) => ({ desc: line.desc, quantity: formatQuantity(line.qty100), unit: line.unit, amount: lineAmount(line), date: line.date ?? '', vat: amounts.rate }));
   const notes = [];
-  if (company.kor) notes.push(KOR_STATEMENT);
+  if (company.kor) notes.push(company.korText || KOR_STATEMENT);
+  else if (amounts.rate === 0 && company.zeroText) notes.push(company.zeroText);
   if (inv.note) notes.push(inv.note);
   if (company.invoiceNote) notes.push(company.invoiceNote);
   return {
@@ -76,15 +78,32 @@ export function invoiceModel(data, entry) {
     seller: { name: company.name, street: company.street, city: company.city, kvk: company.kvk, btw: company.btw, email: company.email, phone: company.phone, iban: company.iban, logo: company.logo },
     buyer: { name: entry.party, address: inv.buyer.address, city: inv.buyer.city, email: inv.buyer.email, btw: inv.buyer.btw },
     kor: company.kor,
+    texts: { pay: company.payText, mailSubject: company.mailSubject, mailBody: company.mailBody },
     lines,
     totals: { net: amounts.net, vat: amounts.vat, gross: amounts.gross, rate: amounts.rate },
     notes,
   };
 }
 
+/** What the fill-in fields of the standard texts stand for on this invoice (see domain/templates.js). `formatDate` writes a date. */
+export function templateValues(model, formatDate) {
+  return {
+    nummer: model.number,
+    kenmerk: model.ref,
+    klant: model.buyer.name,
+    bedrijf: model.seller.name,
+    bedrag: formatMoney(model.totals.gross),
+    factuurdatum: formatDate(model.date),
+    vervaldatum: formatDate(model.due),
+    iban: formatIban(model.seller.iban),
+    betalingskenmerk: model.reference ? formatReference(model.reference) : '',
+  };
+}
+
 /** The sentence that asks for payment, or says the invoice is paid. On the invoice itself it points at the amount above it; in a mail (`inMail`) the amount was named just before. */
 export function paymentText(model, formatDate, { inMail = false } = {}) {
   if (model.paid) return model.paidDate ? `Deze factuur is betaald op ${formatDate(model.paidDate)}. Dank u wel!` : 'Deze factuur is betaald. Dank u wel!';
+  if (model.texts?.pay) return fillTemplate(model.texts.pay, templateValues(model, formatDate)).trim();
   const to = model.seller.iban ? ` op onze bankrekening ${formatIban(model.seller.iban)}` : '';
   const withReference = model.reference ? `de omschrijving ${formatReference(model.reference)}` : `het factuurnummer ${model.number}`;
   const contact = model.seller.email ? ' Voor vragen kunt u contact opnemen per e-mail.' : '';

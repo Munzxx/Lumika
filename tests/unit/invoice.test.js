@@ -140,7 +140,7 @@ describe('invoice in the stored data', () => {
     old.schemaVersion = 7;
     for (const key of ['street', 'city', 'email', 'iban', 'invoiceNote']) delete old.company[key];
     const data = parseData(migrate(old));
-    assert.equal(data.schemaVersion, 9);
+    assert.equal(data.schemaVersion, 10);
     assert.deepEqual([data.company.street, data.company.city, data.company.email, data.company.iban, data.company.invoiceNote], ['', '', '', '', '']);
     assert.deepEqual([data.contacts[0].address, data.contacts[0].city], ['', '']);
   });
@@ -150,7 +150,7 @@ describe('invoice in the stored data', () => {
     delete old.company.phone;
     delete old.company.logo;
     const data = parseData(migrate(old));
-    assert.equal(data.schemaVersion, 9);
+    assert.equal(data.schemaVersion, 10);
     assert.deepEqual([data.company.phone, data.company.logo], ['', '']);
     assert.equal('ref' in data.entries[0].invoice, false);
     assert.equal('date' in data.entries[0].invoice.lines[0], false);

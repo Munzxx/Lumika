@@ -23,6 +23,7 @@ import { LOGO_ACTIONS } from './logo.js';
 import { MAIL_ACTIONS } from './mail.js';
 import { REPORT_ACTIONS } from './report-actions.js';
 import { SALES_ACTIONS } from './sales-actions.js';
+import { SETTINGS_ACTIONS } from './settings.js';
 import { TX_ACTIONS } from './transactions.js';
 import { VAULT_ACTIONS } from './vault-actions.js';
 import { forgetAllPhotos, forgetPhoto } from './photo-dom.js';
@@ -107,7 +108,7 @@ export function readRestoreFile(file) {
       state.restore = data;
       state.restorePhotos = photos;
       state.route = 'instellingen';
-      location.hash = 'instellingen';
+      location.hash = 'instellingen/gegevens';
       render();
     } catch (error) {
       if (!(error instanceof DataError)) throw error;
@@ -154,6 +155,7 @@ const ACTIONS = {
   ...INVOICE_ACTIONS,
   ...MAIL_ACTIONS,
   ...SALES_ACTIONS,
+  ...SETTINGS_ACTIONS,
   ...LOGO_ACTIONS,
   edit: (id) => {
     // An invoice is changed on the invoice form, which keeps its lines and the total together.

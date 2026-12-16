@@ -8,7 +8,7 @@ import { addDays, formatDate, isValidIso, yearOf } from '../core/dates.js';
 import { newId } from '../core/ids.js';
 import { parseMoney } from '../core/money.js';
 import { ensureContact } from '../domain/contacts.js';
-import { nextNumber } from '../domain/numbering.js';
+import { nextInvoiceNumber } from '../domain/numbering.js';
 import { generateFor, previewDue, resetNext } from '../domain/recurring.js';
 import { allModules, isModuleOn } from '../modules/registry.js';
 import { store } from '../store/instance.js';
@@ -18,6 +18,7 @@ import { $ } from './dom.js';
 import { readForm } from './form.js';
 import { submitBankConnect, submitBankFetch } from './bank.js';
 import { submitInvoice } from './invoices.js';
+import { submitSettings } from './settings.js';
 import { submitImportMapping, submitImportRule } from './importer.js';
 import { submitReceipt, submitReceiptBook, submitReceiptLink } from './receipts.js';
 import { submitTxExpense, submitTxOther, submitTxPrivate, submitTxVat } from './transactions.js';
@@ -37,34 +38,6 @@ function submitWelcome(form, ctx) {
   state.route = 'overzicht';
   location.hash = 'overzicht';
   return { message: '' };
-}
-
-function submitSettings(form, ctx) {
-  const payDays = Number(form.get('payDays'));
-  const reservePct = Number(form.get('reservePct'));
-  if (!Number.isInteger(payDays) || payDays < 0 || payDays > 365) return { error: 'De betaaltermijn is een heel aantal dagen tussen 0 en 365.' };
-  if (!Number.isInteger(reservePct) || reservePct < 0 || reservePct > 100) return { error: 'Het percentage om opzij te zetten is een heel getal tussen 0 en 100.' };
-  const email = form.get('email');
-  if (email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'Controleer het e-mailadres van je bedrijf.' };
-  const iban = form.get('iban').replace(/\s+/g, '').toUpperCase();
-  if (iban !== '' && !/^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/.test(iban)) return { error: 'Controleer je IBAN. Een Nederlands IBAN begint met NL en heeft 18 tekens.' };
-  Object.assign(ctx.data.company, {
-    name: form.get('name'),
-    kvk: form.get('kvk'),
-    btw: form.get('btw'),
-    street: form.get('street'),
-    city: form.get('city'),
-    email,
-    phone: form.get('phone'),
-    iban,
-    invoiceNote: form.get('invoiceNote'),
-    payDays,
-    reservePct,
-    kor: form.has('kor'),
-    autoNumber: form.has('autoNumber'),
-    modules: moduleSelection(form),
-  });
-  return { message: 'Instellingen opgeslagen' };
 }
 
 function submitSale(form, ctx) {
@@ -94,7 +67,7 @@ function submitSale(form, ctx) {
     status: paid ? 'paid' : 'open',
     paidDate: paid ? (previous?.status === 'paid' ? previous.paidDate : date) : '',
     due: previous && previous.date === date && previous.due ? previous.due : addDays(date, data.company.payDays),
-    number: form.get('number') || previous?.number || (data.company.autoNumber ? nextNumber(data.entries, yearOf(date)) : ''),
+    number: form.get('number') || previous?.number || (data.company.autoNumber ? nextInvoiceNumber(data, yearOf(date)) : ''),
   };
   upsert(data.entries, previous, entry);
   ensureContact(data, entry.party, 'klant');

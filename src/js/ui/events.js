@@ -4,6 +4,7 @@ import { handleImportChange, readImportFiles } from './importer.js';
 import { fillCustomer } from './invoices.js';
 import { chooseLogo } from './logo.js';
 import { onMailField } from './mail.js';
+import { rememberTemplateField } from './settings.js';
 import { addPhotos } from './receipts.js';
 import { chooseNewReceipt, onTxDraft, onTxField, onTxSale } from './transactions.js';
 import { updatePreview, syncRecurringKind } from './preview.js';
@@ -20,6 +21,9 @@ export function registerEvents() {
     if (!form) return;
     event.preventDefault();
     handleSubmit(form);
+  });
+  document.addEventListener('focusin', (event) => {
+    if (event.target.matches?.('[data-tpl]')) rememberTemplateField(event.target);
   });
   document.addEventListener('input', (event) => {
     const target = event.target;

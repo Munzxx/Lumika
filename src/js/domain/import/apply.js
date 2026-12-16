@@ -6,7 +6,7 @@ import { nowMs } from '../../core/clock.js';
 import { parseIso } from '../../core/dates.js';
 import { newId } from '../../core/ids.js';
 import { isModuleOn } from '../../modules/registry.js';
-import { nextNumber } from '../numbering.js';
+import { nextInvoiceNumber } from '../numbering.js';
 import { linkReceipt } from '../receipts.js';
 import { effective, SOURCE_BUSINESS, SOURCE_PRIVATE } from './plan.js';
 
@@ -30,7 +30,7 @@ function incomeEntry(data, e, webshop) {
     src: cut(e.src, MAX_TEXT.source),
   };
   if (e.ref) entry.ref = cut(e.ref, MAX_TEXT.ref);
-  if (data.company.autoNumber) entry.number = nextNumber(data.entries, parseIso(e.date).year);
+  if (data.company.autoNumber) entry.number = nextInvoiceNumber(data, parseIso(e.date).year);
   return entry;
 }
 

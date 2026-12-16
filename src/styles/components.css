@@ -198,3 +198,25 @@ button.tag{cursor:pointer}
 .saleslist .show-sm{display:none}
 .saleslist td:nth-child(5){min-width:9rem}
 @media (max-width:760px){.saleslist .hide-sm{display:none}.saleslist .show-sm{display:block}}
+
+/* Settings: a menu on the left (a row of links on a phone) and one page of settings */
+.setlayout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:24px;align-items:start}
+.setnav{display:flex;flex-direction:column;gap:2px;position:sticky;top:12px}
+.setnav a{padding:8px 12px;border-radius:6px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.setnav a:hover{background:var(--wash)}
+.setnav a[aria-current=page]{background:var(--wash);font-weight:600;box-shadow:inset 3px 0 0 var(--brand)}
+.setgroup{padding:12px 12px 4px;color:var(--ink-2);font-size:.75rem;text-transform:uppercase;letter-spacing:.06em}
+.setnav a.sub{margin-left:10px}
+.setbody{display:flex;flex-direction:column;gap:16px;min-width:0}
+.tplhelp{display:flex;flex-direction:column;gap:6px}
+.tplhelp .btnrow{flex-wrap:wrap}
+.tplhelp ul{margin:6px 0 0;padding-left:1.2rem;font-size:.85rem;color:var(--ink-2)}
+.tplpreview{border:1px dashed var(--line);border-radius:6px;padding:10px 12px;background:var(--bg);font-size:.9rem}
+.tplpreview p{margin:6px 0 0;overflow-wrap:anywhere}
+@media (max-width:760px){
+  .setlayout{grid-template-columns:minmax(0,1fr);gap:12px}
+  .setnav{flex-direction:row;overflow-x:auto;position:static;gap:6px;padding-bottom:4px}
+  .setnav a,.setnav a.sub,.setnav a[aria-current=page]{white-space:nowrap;margin-left:0;border:1px solid var(--line);background:var(--surface);box-shadow:none}
+  .setnav a[aria-current=page]{background:var(--wash)}
+  .setgroup{display:none}
+}

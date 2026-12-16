@@ -9,7 +9,7 @@ import { newId } from '../core/ids.js';
 import { parseMoney } from '../core/money.js';
 import { rememberCustomer } from '../domain/contacts.js';
 import { invoiceModel, invoiceNet, isInvoice, parseQuantity } from '../domain/invoice.js';
-import { nextNumber } from '../domain/numbering.js';
+import { nextInvoiceNumber } from '../domain/numbering.js';
 import { invoicePdf, invoicesPdf } from '../pdf/invoice.js';
 import { store } from '../store/instance.js';
 import { $ } from './dom.js';
@@ -62,7 +62,7 @@ export function submitInvoice(form, ctx) {
 
   const found = findById(data.entries, ctx.state.param);
   const previous = isInvoice(found) ? found : undefined;
-  const number = form.get('number') || previous?.number || (data.company.autoNumber ? nextNumber(data.entries, yearOf(date)) : '');
+  const number = form.get('number') || previous?.number || (data.company.autoNumber ? nextInvoiceNumber(data, yearOf(date)) : '');
   if (number === '') return { error: 'Vul een factuurnummer in: automatisch nummeren staat uit in Instellingen.' };
   if (data.entries.some((e) => e.type === 'inc' && e.id !== previous?.id && e.number === number)) return { error: `Factuurnummer ${number} is al gebruikt. Elke factuur heeft een eigen nummer.` };
 

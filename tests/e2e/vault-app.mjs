@@ -142,7 +142,7 @@ try {
     await go(page, 'contacten');
     await page.waitForTimeout(100);
     eq('voorbeeldgegevens: ook na een wijziging blijft de opslag leeg', (await keys(page)).join(','), '');
-    await go(page, 'instellingen');
+    await go(page, 'instellingen/gegevens');
     check('voorbeeldgegevens: instellingen bieden aan een kluis te kiezen', (await page.locator('#view').innerText()).includes('Stoppen en een kluis kiezen'));
     await page.reload();
     await gateVisible(page);
@@ -309,7 +309,7 @@ try {
   // --- 6. Password and recovery code in the settings -------------------------------------------------
   {
     const { page } = pc;
-    await go(page, 'instellingen');
+    await go(page, 'instellingen/gegevens');
     const NEW_PASSWORD = 'een heel andere lange zin 7';
     await page.fill('#vpw-old', 'fout fout fout fout');
     await page.fill('#vpw-new', NEW_PASSWORD);
@@ -402,7 +402,7 @@ try {
     eq('voorlopig zo doorgaan: de modus is "browser"', await page.evaluate(() => localStorage.getItem('lumika.mode')), 'browser');
     await go(page, 'contacten');
     check('voorlopig zo doorgaan: de gegevens zijn er nog', (await page.locator('#view').innerText()).includes('Oude klant'));
-    await go(page, 'instellingen');
+    await go(page, 'instellingen/gegevens');
     check('voorlopig zo doorgaan: instellingen bieden overzetten aan', (await page.locator('#view').innerText()).includes('Overzetten naar een kluis'));
     await page.click('[data-act=vault-migrate]');
     await gateVisible(page);

@@ -239,12 +239,12 @@ function sameFigures(name, actual, expected, tolerance) {
   eq('schema van het object is weg', data.recurring.length, 1);
 
   // backup, csv, restore, bad file, legacy backup
-  await go(page, 'instellingen');
+  await go(page, 'instellingen/gegevens');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#view [data-act=backup]')]);
   const backupPath = join(tmp, 'backup.json');
   await download.saveAs(backupPath);
   const backup = JSON.parse(readFileSync(backupPath, 'utf8'));
-  check('back-up heeft kop en schemaversie', backup.app === 'lumika' && backup.schemaVersion === 9 && backup.format === 1);
+  check('back-up heeft kop en schemaversie', backup.app === 'lumika' && backup.schemaVersion === 10 && backup.format === 1);
   eq('back-up bevat alle boekingen', backup.data.entries.length, 4 + 23);
   const [csvDownload] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=csv]')]);
   const csvPath = join(tmp, 'export.csv');
@@ -277,7 +277,7 @@ function sameFigures(name, actual, expected, tolerance) {
   await bad.page.setInputFiles('input[data-file=restore]', legacyPath);
   await bad.page.waitForTimeout(300);
   const migrated = await stored(bad.page);
-  check('v1-back-up wordt omgezet naar centen', migrated.schemaVersion === 9 && migrated.entries[0].amount === 45050 && migrated.moduleData.uren.hours[0].hours100 === 150);
+  check('v1-back-up wordt omgezet naar centen', migrated.schemaVersion === 10 && migrated.entries[0].amount === 45050 && migrated.moduleData.uren.hours[0].hours100 === 150);
   await bad.context.close();
 
   // user text is shown as text, never run
@@ -314,7 +314,7 @@ function sameFigures(name, actual, expected, tolerance) {
   const stats = flat(await page.locator('.stats').innerText());
   check('v1-gegevens worden overgenomen', stats.includes('OMZET € 450,50') && stats.includes('KOSTEN € 8,26'), stats);
   const data = await stored(page);
-  eq('nieuwe opslag is schema 9', data.schemaVersion, 9);
+  eq('nieuwe opslag is schema 10', data.schemaVersion, 10);
   check('oude opslag blijft als vangnet staan', await page.evaluate(() => localStorage.getItem('lumika.v1') !== null));
   await context.close();
 }
@@ -500,7 +500,7 @@ function sameFigures(name, actual, expected, tolerance) {
   check('uitgaven: bonnen blijven open bewaard', data.receipts.length === 3 && data.receipts.every((r) => !r.entryId), JSON.stringify(data.receipts.map((r) => r.entryId)));
 
   // Backup with photos, wipe, restore
-  await go(page, 'instellingen');
+  await go(page, 'instellingen/gegevens');
   check('back-up: vinkje voor foto\'s', await page.locator('#bk-photos').isChecked());
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#view [data-act=backup]')]);
   const backupPath = join(tmp, 'met-fotos.json');
@@ -1362,11 +1362,12 @@ function sameFigures(name, actual, expected, tolerance) {
   const seed = { schemaVersion: 9, setup: true, demo: false, company, contacts: [], entries: [], recurring: [], bankLines: [], importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {}, opening: { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 } };
   const { context, page } = await open({ init: `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', ${JSON.stringify(JSON.stringify(seed))});` });
   await go(page, 'instellingen');
-  check('logo: nog geen logo, keuzeknop aanwezig', (await page.locator('input[data-file=logo]').count()) === 1 && (await page.locator('[data-act=logo-del]').count()) === 0);
   await page.fill('[name=phone]', '0612345678');
   await submit(page, 'settings');
   await page.waitForTimeout(150);
   eq('telefoon: opgeslagen bij het bedrijf', (await stored(page)).company.phone, '0612345678');
+  await go(page, 'instellingen/huisstijl');
+  check('logo: nog geen logo, keuzeknop aanwezig', (await page.locator('input[data-file=logo]').count()) === 1 && (await page.locator('[data-act=logo-del]').count()) === 0);
 
   // a PNG with transparent parts, made in the browser, becomes a small JPEG
   const png = await page.evaluate(async () => {
@@ -1402,7 +1403,7 @@ function sameFigures(name, actual, expected, tolerance) {
   check('logo: pdf bevat de afbeelding', /\/Subtype \/Image \/Width 600 \/Height 150 .*\/Filter \/DCTDecode/.test(text) && text.includes('/XObject'));
 
   // a file that is not an image is refused with a message and nothing changes
-  await go(page, 'instellingen');
+  await go(page, 'instellingen/huisstijl');
   await page.setInputFiles('input[data-file=logo]', { name: 'x.png', mimeType: 'image/png', buffer: Buffer.from('geen afbeelding') });
   await page.waitForTimeout(400);
   check('logo: geen afbeelding geeft een melding', flat(await page.locator('#toast').innerText()).includes('kan niet worden gelezen'));
@@ -1596,6 +1597,179 @@ function sameFigures(name, actual, expected, tolerance) {
     eq('verkopen telefoon: zonder horizontaal scrollen', (await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1, true);
     const box = await page.locator('[data-salesbar] .selbar').boundingBox();
     check('verkopen telefoon: balk past op het scherm', box.x >= 0 && box.x + box.width <= 391, JSON.stringify(box));
+    await context.close();
+  }
+}
+
+// --- 5l. Instellingen met menu en standaardteksten ------------------------------------------------
+{
+  const company = { name: 'Testbedrijf', kvk: '12345678', btw: 'NL000000000B01', street: 'Teststraat 1', city: '1234 AB Teststad', email: 'info@example.com', iban: 'NL00TEST0000000000', invoiceNote: '', kor: false, payDays: 14, autoNumber: true, reservePct: 0, lastBackup: 0, modules: {} };
+  const seed = { schemaVersion: 9, setup: true, demo: false, company, contacts: [], entries: [], recurring: [], bankLines: [], importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {}, opening: { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 } };
+  const init = `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', ${JSON.stringify(JSON.stringify(seed))});`;
+  const save = async (page) => {
+    await submit(page, 'settings');
+    await page.waitForTimeout(150);
+  };
+  const makeInvoice = async (page, { vat = null } = {}) => {
+    await go(page, 'factuur');
+    await page.fill('[name=party]', 'Klant BV');
+    await page.press('[name=party]', 'Tab'); // a known customer fills in its address when the field is left
+    await page.waitForTimeout(50);
+    await page.fill('[name=buyerEmail]', 'klant@example.com');
+    await page.fill('[name=ref]', 'Order 9');
+    const row = page.locator('[data-line]').first();
+    await row.locator('[name=line_desc]').fill('Advies');
+    await row.locator('[name=line_unit]').fill('100,00');
+    if (vat !== null) await page.selectOption('[name=vatRate]', String(vat));
+    await submit(page, 'invoice');
+    await page.waitForSelector('.invsheet', { timeout: 4000 }).catch(async () => {
+      throw new Error(`factuur maken mislukt: ${await page.locator('form .err').innerText().catch(() => '(geen melding)')}`);
+    });
+  };
+
+  // the menu
+  {
+    const { context, page } = await open({ init });
+    await go(page, 'instellingen');
+    const links = await page.locator('.setnav a').allInnerTexts();
+    eq('instellingen: menu met zeven pagina\'s', links.length, 7);
+    check('instellingen: Bedrijf is de eerste pagina en staat actief', (await page.locator('.setnav a[aria-current=page]').innerText()) === 'Bedrijf' && (await page.locator('[name=name]').count()) === 1);
+    check('instellingen: groep Facturen in het menu', flat(await page.locator('.setnav').innerText()).toLowerCase().includes('facturen'));
+    for (const [id, marker] of [['nummering', '[name=numberFormat]'], ['teksten', '[name=payText]'], ['mail', '[name=mailBody]'], ['huisstijl', 'input[data-file=logo]'], ['boekhouding', '[name=reservePct]'], ['gegevens', '[data-act=backup]']]) {
+      await page.click(`.setnav a[href="#instellingen/${id}"]`);
+      await page.waitForTimeout(60);
+      check(`instellingen: pagina ${id}`, (await page.locator(marker).count()) >= 1 && (await page.locator('.setnav a[aria-current=page]').getAttribute('href')) === `#instellingen/${id}`);
+    }
+    await go(page, 'instellingen/bestaatniet');
+    check('instellingen: onbekende pagina valt terug op Bedrijf', (await page.locator('[name=kvk]').count()) === 1);
+    // saving one page does not touch the other pages
+    await go(page, 'instellingen/boekhouding');
+    await page.fill('[name=reservePct]', '25');
+    await save(page);
+    const data = await stored(page);
+    check('instellingen: boekhouding bewaard, bedrijf ongemoeid', data.company.reservePct === 25 && data.company.name === 'Testbedrijf' && data.company.payDays === 14);
+    await go(page, 'instellingen/boekhouding');
+    await page.fill('[name=reservePct]', '250');
+    await save(page);
+    check('instellingen: ongeldig percentage geeft een melding', flat(await page.locator('form[data-form=settings] .err').innerText()).includes('tussen 0 en 100'));
+    await context.close();
+  }
+
+  // numbering
+  {
+    const { context, page } = await open({ init });
+    await go(page, 'instellingen/nummering');
+    check('nummering: toont het volgende nummer', flat(await page.locator('#view').innerText()).includes('Het volgende nummer wordt: 2026-0001'));
+    await page.fill('[name=numberFormat]', 'zonder volgnummer');
+    await save(page);
+    check('nummering: opmaak zonder {nr} wordt geweigerd', flat(await page.locator('form[data-form=settings] .err').innerText()).includes('{nr}'));
+    await page.fill('[name=numberFormat]', 'F-{jaar}/{nr}');
+    await page.fill('[name=numberDigits]', '3');
+    await page.fill('[name=numberStart]', '27');
+    await page.fill('[name=payDays]', '30');
+    await save(page);
+    const data = await stored(page);
+    check('nummering: instellingen bewaard', data.company.numberFormat === 'F-{jaar}/{nr}' && data.company.numberDigits === 3 && data.company.numberStart === 27 && data.company.numberStartYear === 2026 && data.company.payDays === 30, JSON.stringify(data.company));
+    check('nummering: volgende nummer volgt de opmaak en het startnummer', flat(await page.locator('#view').innerText()).includes('Het volgende nummer wordt: F-2026/027'));
+    await makeInvoice(page);
+    check('nummering: factuur krijgt het nummer', flat(await page.locator('.invsheet').innerText()).includes('Factuur F-2026/027'));
+    const stored2 = await stored(page);
+    eq('nummering: betaaltermijn van 30 dagen', stored2.entries[0].due, '2026-12-08');
+    await makeInvoice(page);
+    check('nummering: volgende factuur telt door', flat(await page.locator('.invsheet').innerText()).includes('Factuur F-2026/028'));
+    check('nummering: betalingskenmerk uit het nieuwe nummer', flat(await page.locator('.invsheet').innerText()).includes('RF'));
+    await context.close();
+  }
+
+  // texts on the invoice
+  {
+    const { context, page } = await open({ init });
+    await go(page, 'instellingen/teksten');
+    const shown = await page.inputValue('[name=payText]');
+    check('teksten: standaardtekst staat in het veld', shown.includes('{bedrag}') && shown.includes('{betalingskenmerk}'));
+    await save(page);
+    eq('teksten: standaardtekst ongewijzigd bewaard als leeg', (await stored(page)).company.payText, '');
+    await page.fill('[name=payText]', 'Maak {bedrag} over voor {vervaldatum} met {foutveld}.');
+    await save(page);
+    check('teksten: onbekend invulveld wordt geweigerd', flat(await page.locator('form[data-form=settings] .err').innerText()).includes('{foutveld}'));
+    // clicking a field inserts it where the cursor is
+    await page.fill('[name=payText]', 'Betaal ');
+    await page.click('[name=payText]');
+    await page.keyboard.press('End');
+    await page.click('[data-act=tpl-insert][data-id=bedrag]');
+    eq('teksten: invulveld ingevoegd', await page.inputValue('[name=payText]'), 'Betaal {bedrag}');
+    await page.fill('[name=payText]', 'Maak {bedrag} over voor {vervaldatum} onder {nummer} ({kenmerk}).');
+    await page.fill('[name=zeroText]', 'Btw verlegd naar de afnemer');
+    await page.fill('[name=invoiceNote]', 'Dank voor uw opdracht');
+    await save(page);
+    const data = await stored(page);
+    check('teksten: tekst bewaard', data.company.payText.startsWith('Maak {bedrag}') && data.company.zeroText === 'Btw verlegd naar de afnemer' && data.company.invoiceNote === 'Dank voor uw opdracht');
+    await makeInvoice(page);
+    const sheet = flat(await page.locator('.invsheet').innerText());
+    check('teksten: eigen betaaltekst op de factuur', sheet.includes('Maak € 121,00 over voor 22 nov 2026 onder 2026-0001 (Order 9).'), sheet);
+    check('teksten: extra tekst staat er ook onder', sheet.includes('Dank voor uw opdracht'));
+    check('teksten: geen tekst voor 0% bij 21%', !sheet.includes('Btw verlegd'));
+    const [pdf] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=inv-pdf]')]);
+    await pdf.saveAs(join(tmp, 'eigen-tekst.pdf'));
+    check('teksten: ook in de pdf', readFileSync(join(tmp, 'eigen-tekst.pdf')).toString('latin1').toLowerCase().includes(Buffer.from('over voor 22 nov 2026 onder 2026-0001', 'latin1').toString('hex')));
+    await makeInvoice(page, { vat: 0 });
+    check('teksten: tekst bij 0% btw staat op de factuur', flat(await page.locator('.invsheet').innerText()).includes('Btw verlegd naar de afnemer'));
+    // the preview on the settings page uses the latest invoice
+    await go(page, 'instellingen/teksten');
+    check('teksten: voorbeeld bij de laatste factuur', flat(await page.locator('.tplpreview').first().innerText()).includes('Zo ziet het eruit bij factuur 2026-0002'));
+    // restoring the built-in text
+    await page.click('[data-act=tpl-default][data-id=payText]');
+    check('teksten: standaardtekst terugzetten', (await page.inputValue('[name=payText]')).startsWith('Wij verzoeken u vriendelijk'));
+    await save(page);
+    eq('teksten: terug naar de ingebouwde tekst', (await stored(page)).company.payText, '');
+    await context.close();
+  }
+
+  // KOR text
+  {
+    const korSeed = { ...seed, company: { ...company, kor: true } };
+    const { context, page } = await open({ init: `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', ${JSON.stringify(JSON.stringify(korSeed))});` });
+    await go(page, 'instellingen/teksten');
+    await page.fill('[name=korText]', 'Vrijgesteld op grond van de KOR.');
+    await save(page);
+    await makeInvoice(page);
+    check('KOR-tekst: eigen tekst op de factuur, niet de standaardtekst', flat(await page.locator('.invsheet').innerText()).includes('Vrijgesteld op grond van de KOR.') && !flat(await page.locator('.invsheet').innerText()).includes('kleineondernemersregeling'));
+    await context.close();
+  }
+
+  // mail
+  {
+    const { context, page } = await open({ init });
+    await go(page, 'instellingen/mail');
+    eq('mail: standaardonderwerp in het veld', await page.inputValue('[name=mailSubject]'), 'Factuur {nummer} van {bedrijf}');
+    await save(page);
+    const plain = await stored(page);
+    check('mail: ongewijzigde standaardtekst wordt als leeg bewaard', plain.company.mailSubject === '' && plain.company.mailBody === '');
+    await page.fill('[name=mailSubject]', 'Uw factuur {nummer} ({kenmerk})');
+    await page.fill('[name=mailBody]', 'Dag {klant},\n\nZie bijlage voor {bedrag}.\n\n{betaaltekst}\n\nGroet,\n{bedrijf}');
+    await save(page);
+    check('mail: eigen tekst bewaard met regeleinden', (await stored(page)).company.mailBody.includes('\n\nZie bijlage'));
+    await page.fill('[name=mailBody]', 'Hoi {klantnaam}');
+    await save(page);
+    check('mail: onbekend invulveld wordt geweigerd', flat(await page.locator('form[data-form=settings] .err').innerText()).includes('{klantnaam}'));
+    await makeInvoice(page);
+    await page.click('[data-act=inv-mail]');
+    await page.waitForSelector('[data-mail=to]');
+    eq('mail: onderwerp uit de instellingen', await page.inputValue('[data-mail=subject]'), 'Uw factuur 2026-0001 (Order 9)');
+    const body = await page.inputValue('[data-mail=body]');
+    check('mail: tekst uit de instellingen met betaaltekst', body.startsWith('Dag Klant BV,\n\nZie bijlage voor') && body.includes('Wij verzoeken u vriendelijk het bedrag') && body.endsWith('Groet,\nTestbedrijf'), body);
+    await context.close();
+  }
+
+  // phone: menu and pages fit
+  {
+    const { context, page } = await open({ viewport: { width: 390, height: 844 }, init });
+    for (const id of ['bedrijf', 'nummering', 'teksten', 'mail']) {
+      await go(page, `instellingen/${id}`);
+      check(`instellingen telefoon (${id}): zonder horizontaal scrollen`, (await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1);
+    }
+    const nav = await page.locator('.setnav').boundingBox();
+    check('instellingen telefoon: menu past in de breedte', nav.x >= 0 && nav.x + nav.width <= 391, JSON.stringify(nav));
     await context.close();
   }
 }

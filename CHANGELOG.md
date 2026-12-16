@@ -1,5 +1,28 @@
 # Wijzigingen
 
+## 8.4.0 (2026-12-16)
+
+Nieuw: **Instellingen als menu met pagina's, en standaardteksten die je zelf invult**, naar het voorbeeld van Moneybird. Schema 10: zie hieronder.
+
+### Nieuw
+
+- **Menu aan de linkerkant** (op een telefoon een rij knoppen bovenaan): Bedrijf, Facturen (Nummering en betaaltermijn, Teksten op de factuur, E-mail met factuur, Logo), Boekhouding en Gegevens en opslag. Elke pagina heeft een eigen Opslaan, dus het bewaren van de ene pagina raakt de andere niet. Het adres van een pagina is bijvoorbeeld `#instellingen/teksten`.
+- **Betaaltekst onderaan de factuur** met invulvelden: `{nummer}`, `{kenmerk}`, `{klant}`, `{bedrijf}`, `{bedrag}`, `{factuurdatum}`, `{vervaldatum}`, `{iban}` en `{betalingskenmerk}`. Een klik op een veld zet het op de plek van je cursor. Een onbekend veld wordt bij het opslaan geweigerd, met de lijst van velden die wel kunnen. Laat je de standaardtekst staan, dan blijft Lumika hem zelf aanpassen (bijvoorbeeld zonder IBAN); *Standaardtekst terugzetten* haalt hem terug. Een betaalde factuur zegt altijd dat hij betaald is.
+- **Voorbeeld** onder de teksten: zo ziet de tekst eruit bij je laatste factuur.
+- **Tekst bij de KOR** en **tekst bij 0% btw** (bijvoorbeeld *Btw verlegd*, alleen zonder KOR en alleen op facturen met 0% of vrijgesteld). Leeg betekent: de tekst van Lumika bij de KOR en niets bij 0%. De *extra tekst onderaan elke factuur* staat nu op dezelfde pagina.
+- **E-mail met factuur**: onderwerp en tekst van de mail met dezelfde invulvelden, plus `{betaaltekst}` (de betaaltekst van de factuur). In het mailvenster kun je het per factuur nog aanpassen.
+- **Nummering**: de opmaak van het factuurnummer (`{jaar}-{nr}` is de standaard; bijvoorbeeld `F{nr}` of `{nr}/{jaar}`), het aantal cijfers van het volgnummer, en een eerstvolgend nummer voor als je van een ander programma overstapt (geldt alleen in het jaar waarin je het invult). Bovenaan staat welk nummer de volgende factuur krijgt. De betaaltermijn staat op dezelfde pagina.
+- De nummering werkt overal waar Lumika zelf nummers geeft: factuurformulier, verkopen, terugkerende boekingen en het importeren van bestellingen.
+
+### Schema 10
+
+Het bedrijf heeft optionele velden voor de teksten (`payText`, `mailSubject`, `mailBody`, `korText`, `zeroText`) en de nummering (`numberFormat`, `numberDigits`, `numberStart`, `numberStartYear`). Zonder die velden werkt alles zoals in 8.3, dus je bestaande gegevens veranderen niet. Het schema is wel omhoog gegaan, zodat een oudere versie deze gegevens weigert in plaats van de nieuwe velden te laten vallen. **Maak een back-up voordat je 8.4 opent**: terug naar 8.3 kan daarna alleen met die back-up.
+
+### Technisch
+
+- `domain/templates.js` (invulvelden, standaardteksten), `domain/numbering.js` (opmaak met `{jaar}` en `{nr}`, `nextInvoiceNumber`), `ui/settings.js` (opslaan per pagina, knoppen voor invulvelden), `views/settings.js` herschreven. `paymentText`, `defaultMail` en `invoiceModel` kijken naar de teksten van het bedrijf.
+- **Tests:** 23 nieuwe unit-tests (513 in totaal) en 45 nieuwe browsercontroles (490 in totaal): menu, opslaan per pagina, nummering met eigen opmaak en startnummer, eigen betaaltekst op scherm en in de PDF, KOR- en 0%-tekst, mail met eigen tekst, telefoonbreedte.
+
 ## 8.3.0 (2026-12-15)
 
 Nieuw: **het overzicht van je verkopen en facturen met selectievakjes**, naar het voorbeeld van Moneybird. Geen schemawijziging: je kunt gewoon terug naar 8.2.

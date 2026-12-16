@@ -1,4 +1,4 @@
-import { MAX_TEXT } from '../constants.js';
+import { MAX_TEXT, TEXT_LIMITS } from '../constants.js';
 
 /**
  * Longest accepted text per form field. These match the limits of the data schema, so whatever
@@ -24,6 +24,10 @@ export const FIELD_LIMITS = {
   city: 80,
   iban: 40,
   invoiceNote: MAX_TEXT.note,
+  ...TEXT_LIMITS,
+  numberStart: 9,
+  numberDigits: 2,
+  payDays: 3,
   address: 120,
   buyerAddress: 120,
   buyerCity: 80,

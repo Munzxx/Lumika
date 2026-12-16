@@ -7,7 +7,7 @@ export const APP_VERSION = typeof __APP_VERSION__ === 'undefined' ? 'dev' : __AP
  * Shape of the stored data. This is NOT the app version: bump it only when a stored field
  * changes type or meaning, and add a migration in store/schema.js.
  */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export const STORAGE_KEY = 'lumika.data';
 export const LEGACY_STORAGE_KEY = 'lumika.v1';
@@ -72,6 +72,8 @@ export const INVOICE_LIMITS = { lines: 60, qty100: 99_999_999 };
 /** Limits for mailing an invoice. Gmail accepts about 25 MB; an invoice is a few tens of kB, so this only guards mistakes. */
 /** The logo on invoices: a JPEG that is shrunk to fit this box before it is stored (so a PDF stays small). `maxChars` is the length of its data URL. */
 export const LOGO_LIMITS = { maxChars: 250_000, maxWidth: 600, maxHeight: 240, quality: 0.85 };
+/** Standard texts in the settings (see domain/templates.js). */
+export const TEXT_LIMITS = { payText: 600, mailSubject: 200, mailBody: 3000, korText: 300, zeroText: 300, numberFormat: 30 };
 export const MAIL_LIMITS = { attachmentBytes: 5_000_000, subject: 200, body: 5000 };
 
 export const MAX_TEXT = { name: 120, party: 120, description: 300, number: 40, note: 300, category: 60, short: 60, source: 120, ref: 60 };
