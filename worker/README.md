@@ -23,6 +23,14 @@ De namen van knoppen in Cloudflare kunnen iets afwijken van wat hier staat.
 
 Wil je eerst oefenen met de testomgeving van bunq? Zet dan `BUNQ_ENV` op `sandbox`.
 
+## Ook voor Moneybird (alleen nodig als de browser het weigert)
+
+Lumika probeert Moneybird eerst rechtstreeks vanuit je browser. Of Moneybird dat toestaat staat niet in de documentatie. Als je in Lumika de melding krijgt dat de browser geen antwoord kreeg, vul dan bij *Moneybird* het adres van deze Worker in. Zet daarvoor de nieuwste `worker/src/index.js` online (stap 3 hierboven, opnieuw plakken en *Deploy*); de adressen en instellingen blijven hetzelfde.
+
+- De Worker geeft voor Moneybird alleen **leesaanroepen (GET)** door: administraties, contacten, verkoopfacturen, inkoopfacturen, bonnen, bankrekeningen, banktransacties en btw-tarieven. Alles anders wordt geweigerd; er kan niets mee worden gewijzigd of verwijderd.
+- Je token gaat in de aanroep mee en wordt niet bewaard of gelogd. Gebruik daarom ook hiervoor je **eigen** Worker.
+- Controle: het adres van de Worker toont nu ook `"moneybird":true`.
+
 ## Gratis grens
 
 Cloudflare's gratis laag staat per dag een groot aantal aanvragen toe; een ophaalronde van Lumika gebruikt er hooguit tientallen. Controleer de actuele voorwaarden zelf op cloudflare.com, ze kunnen wijzigen.

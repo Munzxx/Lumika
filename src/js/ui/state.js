@@ -24,6 +24,7 @@ export const state = {
   lightbox: null, // id of the receipt whose photo is shown large
   restorePhotos: null, // photos of the backup waiting for confirmation (receipt id to data URL)
   bank: null, // import page: state of the bank link (see ui/bank.js); never stored
+  moneybird: null, // import page: state of the Moneybird load (see ui/moneybird.js); never stored, the token is not in it
   importer: null, // import page: files read so far, the person's choices (see views/import.js); lives in memory only
   widgetsOpen: false, // dashboard: the panel to choose widgets is open
   tx: { q: '', period: 'all', from: '', to: '', status: 'all', min: '', max: '', limit: 100, modal: null }, // bank page: filters and the open link window

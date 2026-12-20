@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import worker from '../../worker/src/index.js';
 import { mockBunq, payment } from '../helpers/mock-bunq.js';
+import { mockMoneybird, TOKEN as MB_TOKEN } from '../helpers/mock-moneybird.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 // The page is served over local http, like the real thing. Chromium's localStorage on file:// sometimes comes back
@@ -659,6 +660,77 @@ function sameFigures(name, actual, expected, tolerance) {
   await page.click('[data-act=bank-disconnect-yes]');
   await page.waitForSelector('form[data-form=bankconnect]');
   check('bank: ontkoppelen verwijdert de sleutels', (await page.evaluate(() => localStorage.getItem('lumika-bank-link'))) === null);
+  await context.close();
+}
+
+// --- 5d2. Moneybird import (direct from the browser, against a made-up Moneybird) ---------------------
+{
+  const mock = mockMoneybird();
+  const { context, page } = await open();
+  await page.route('https://moneybird.com/**', async (route) => {
+    const req = route.request();
+    const response = await mock.handle(new Request(req.url(), { method: req.method(), headers: req.headers() }));
+    await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
+  });
+  await page.check('input[name=kor][value=no]');
+  await submit(page, 'welcome');
+  await go(page, 'import');
+  check('moneybird: koppelformulier zichtbaar', await page.locator('form[data-form=mbconnect]').isVisible());
+  check('moneybird: tokenveld is een wachtwoordveld', (await page.locator('form[data-form=mbconnect] [name=mbtoken]').getAttribute('type')) === 'password');
+
+  await page.fill('form[data-form=mbconnect] [name=mbtoken]', 'verkeerd-token-1234567890');
+  await submit(page, 'mbconnect');
+  await page.waitForSelector('.sec .err:has-text("accepteert dit token niet")');
+  check('moneybird: fout token staat niet in de melding', !flat(await page.locator('#view').innerText()).includes('verkeerd-token'));
+  check('moneybird: fout token wordt niet teruggezet in het veld', (await page.locator('form[data-form=mbconnect] [name=mbtoken]').inputValue()) === '');
+
+  await page.fill('form[data-form=mbconnect] [name=mbtoken]', MB_TOKEN);
+  await submit(page, 'mbconnect');
+  await page.waitForSelector('form[data-form=mbfetch]');
+  const accountsText = flat(await page.locator('form[data-form=mbfetch]').innerText());
+  check('moneybird: rekeningen zichtbaar zonder volledig IBAN', accountsText.includes('Zakelijk …6789') && !accountsText.includes('NL00TEST'));
+  check('moneybird: rekening in dollars niet te kiezen', await page.locator('input[name=account][value="502"]').isDisabled());
+  await page.fill('form[data-form=mbfetch] [name=since]', '2026-10-01');
+  await submit(page, 'mbfetch');
+  await page.waitForSelector('[data-act=mb-apply]');
+  const planText = flat(await page.locator('#view').innerText());
+  check('moneybird: controlelijst toont de aantallen', planText.includes('3 verkoopfacturen') && planText.includes('3 uitgaven') && planText.includes('5 bankregels') && planText.includes('3 contacten'), planText.slice(0, 600));
+  check('moneybird: overgeslagen onderdelen worden getoond', planText.includes('Overgeslagen ('));
+  await page.click('summary:has-text("Verkoopfacturen")');
+  const skippedText = flat(await page.locator('#view').innerText());
+  check('moneybird: overgeslagen factuur met reden', skippedText.includes('Factuur 2026-0003') && skippedText.includes('meerdere btw-tarieven') && skippedText.includes('creditfactuur'), skippedText.slice(0, 800));
+  check('moneybird: token is na het ophalen vergeten', (await page.locator('form[data-form=mbfetch]').count()) === 0);
+  check('moneybird: er is nog niets geboekt', (await stored(page)).entries.length === 0);
+  const sentCalls = mock.log.filter((l) => !l.startsWith('GET '));
+  check('moneybird: alleen leesaanroepen', sentCalls.length === 0 && mock.log.length > 5, mock.log.join('\n'));
+
+  await page.click('[data-act=mb-apply]');
+  check('moneybird: eerst om bevestiging gevraagd', flat(await page.locator('.banner.warn').innerText()).includes('Boek 3 verkoopfacturen'));
+  await page.click('[data-act=pending-yes]');
+  await page.waitForTimeout(150);
+  const booked = await stored(page);
+  eq('moneybird: verkoopfacturen en uitgaven geboekt', `${booked.entries.filter((e) => e.type === 'inc').length}/${booked.entries.filter((e) => e.type === 'exp').length}`, '3/3');
+  eq('moneybird: bankregels en contacten', `${booked.bankLines.length}/${booked.contacts.length}`, '5/3');
+  eq('moneybird: drie bankregels gekoppeld', booked.bankLines.filter((l) => l.status === 'linked').length, 3);
+  check('moneybird: token niet in de data of de opslag', !JSON.stringify(booked).includes(MB_TOKEN) && !(await page.evaluate(() => JSON.stringify({ ...localStorage }))).includes('test-token-abcdefghijklmnop'));
+  check('moneybird: geen IBAN in de data', !JSON.stringify(booked).includes('NL00TEST'));
+
+  await go(page, 'verkoop');
+  const salesText = flat(await page.locator('#view').innerText());
+  check('moneybird: facturen staan in het verkoopoverzicht', salesText.includes('2026-0001') && salesText.includes('2026-0002') && salesText.includes('Piet Proef'));
+  await go(page, 'factuurweergave/' + booked.entries.find((e) => e.number === '2026-0001').id);
+  check('moneybird: overgenomen factuur toont regels en kenmerk', flat(await page.locator('#view').innerText()).includes('Advies'));
+
+  // A second load adds nothing
+  await go(page, 'import');
+  await page.fill('form[data-form=mbconnect] [name=mbtoken]', MB_TOKEN);
+  await submit(page, 'mbconnect');
+  await page.waitForSelector('form[data-form=mbfetch]');
+  await page.fill('form[data-form=mbfetch] [name=since]', '2026-10-01');
+  await submit(page, 'mbfetch');
+  await page.waitForFunction(() => document.body.innerText.includes('Er is niets nieuws om te boeken'));
+  check('moneybird: opnieuw laden boekt niets dubbel', flat(await page.locator('#view').innerText()).includes('staan al in Lumika'));
+  check('moneybird: tweede keer geen boekknop', await page.locator('[data-act=mb-apply]').isDisabled());
   await context.close();
 }
 

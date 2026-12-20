@@ -15,6 +15,7 @@ import { blobToDataUrl, clearPhotos, dataUrlToBlob, getPhoto, pruneToIds, putPho
 import { clearLink } from '../store/bank-link.js';
 import { store } from '../store/instance.js';
 import { BANK_ACTIONS } from './bank.js';
+import { MONEYBIRD_ACTIONS } from './moneybird.js';
 import { IMPORT_ACTIONS } from './importer.js';
 import { buildContext } from './context.js';
 import { DASHBOARD_ACTIONS } from './dashboard.js';
@@ -148,6 +149,7 @@ function deleteItem(id, withPhotos) {
 const ACTIONS = {
   ...IMPORT_ACTIONS,
   ...BANK_ACTIONS,
+  ...MONEYBIRD_ACTIONS,
   ...TX_ACTIONS,
   ...DASHBOARD_ACTIONS,
   ...REPORT_ACTIONS,

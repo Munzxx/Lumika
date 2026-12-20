@@ -17,6 +17,7 @@ import { buildContext } from './context.js';
 import { $ } from './dom.js';
 import { readForm } from './form.js';
 import { submitBankConnect, submitBankFetch } from './bank.js';
+import { submitMoneybirdConnect, submitMoneybirdFetch } from './moneybird.js';
 import { submitInvoice } from './invoices.js';
 import { submitSettings } from './settings.js';
 import { submitImportMapping, submitImportRule } from './importer.js';
@@ -277,6 +278,8 @@ const CORE_HANDLERS = {
   imprule: submitImportRule,
   bankconnect: submitBankConnect,
   bankfetch: submitBankFetch,
+  mbconnect: submitMoneybirdConnect,
+  mbfetch: submitMoneybirdFetch,
   rcpt: submitReceipt,
   rlink: submitReceiptLink,
   rbook: submitReceiptBook,

@@ -36,6 +36,10 @@ Het **Dashboard** toont widgets; met de knop *Widgets* kies je welke. Op de pagi
 
 Op de pagina *Bonnen* maak je een foto van een bon of factuur (op je telefoon ook via de plusknop onderaan). Koppel de bon aan een uitgave, boek hem als nieuwe uitgave, of kies hem bij een bankafschrijving in de import. Foto's blijven in de browser waarin je ze maakte (op een ander apparaat zie je dan alleen de gegevens van de bon; foto's in de kluis komen in 6.1) en gaan mee in je back-up (met het vinkje bij Instellingen). Bewaar het papieren origineel voorlopig ook. Privé-stortingen en -opnamen staan op de pagina *Privé* en tellen niet mee voor omzet, kosten, winst of btw.
 
+## Moneybird laden
+
+Op de pagina *Importeren* kun je je boekhouding uit Moneybird laden: contacten, verkoopfacturen, inkoopfacturen en bonnen (als uitgaven) en banktransacties. Je maakt in Moneybird een persoonlijk API-token (rechten: verkoopfacturen, documenten, bank, instellingen) en plakt het in Lumika. Het token blijft in het geheugen van de pagina en is na het ophalen vergeten; Lumika leest alleen. Je krijgt eerst een controlelijst, met wat er is overgeslagen en waarom. Opnieuw laden boekt niets dubbel. Verwijder het token in Moneybird als je klaar bent. Weigert je browser de verbinding, gebruik dan je eigen Worker (`worker/README.md`).
+
 ## Bankkoppeling (bunq)
 
 Op de pagina *Importeren* kun je je bunq-transacties direct ophalen. Daarvoor zet je eenmalig een klein gratis programma online (de Worker, zie `worker/README.md`) en maak je in de bunq-app een API-sleutel. Je sleutels blijven in je browser; de Worker bewaart niets. Lumika leest alleen mee. De opgehaalde transacties komen in de controlelijst; er wordt niets geboekt voordat jij dat bevestigt.

@@ -1,5 +1,31 @@
 # Wijzigingen
 
+## 9.0.0 (2026-12-20)
+
+Nieuw: **je boekhouding uit Moneybird laden** op de pagina Importeren: contacten, verkoopfacturen, inkoopfacturen en bonnen (als uitgaven) en banktransacties. Geen schemawijziging (schema blijft 10): je kunt terug naar 8.4.
+
+### Nieuw
+
+- **Verbinden met een persoonlijk Moneybird-token.** Het token blijft in het geheugen van de pagina, gaat alleen naar Moneybird, komt nergens in de gegevens, een back-up, een export of een melding, en is na het ophalen meteen vergeten. Lumika leest alleen (alleen GET-aanroepen). Je kiest de administratie, de begindatum, de onderdelen en de bankrekeningen in euro.
+- **Eerst een controlelijst, dan pas boeken.** Je ziet de aantallen en bedragen, de boekingen met een aandachtspunt (bijvoorbeeld een btw-verschil van een cent) en alles wat is overgeslagen met de reden. Daarna bevestig je.
+- **Verkoopfacturen** worden echte Lumika-facturen: factuurnummer, kenmerk, factuurdatum, vervaldatum, regels (met aantal, prijs en korting zoals Moneybird ze rekende), klant zoals afgedrukt, betaaldatum en de datum van versturen. Open, verlopen en betaalde facturen kloppen met Moneybird.
+- **Inkoopfacturen en bonnen** worden uitgaven (totaal incl. btw, één btw-tarief, betaald of openstaand). Alle kosten staan onder *Overig* en 100% zakelijk; dat pas je per uitgave aan. Foto's en PDF's van bonnen worden niet overgenomen.
+- **Banktransacties** worden bankregels. Een regel die in Moneybird bij een factuur hoort, wordt in Lumika meteen aan die boeking gekoppeld, voor zover de regels van Lumika dat toestaan (een boeking hoort bij één bankregel). Rekeningnummers worden nooit bewaard.
+- **Contacten**: nieuwe contacten worden toegevoegd, bestaande (op naam) alleen aangevuld waar iets leeg was. Het type (klant, leverancier, beide) volgt uit het gebruik op de facturen.
+- **Niets dubbel.** Alles krijgt de Moneybird-sleutel (`moneybird:si:`, `:pi:`, `:rc:`, `:fm:`). Opnieuw laden slaat wat er al is over; een factuurnummer dat al in Lumika staat wordt niet nog eens geboekt.
+- **Overgeslagen, nooit gegokt:** creditfacturen, facturen met meerdere btw-tarieven, een btw-tarief dat Lumika niet kent, verlegde btw, een andere valuta dan euro, oninbaar afgeboekte facturen, nog niet verwerkte inkoopdocumenten en concepten.
+- **Rustig aan:** Lumika houdt zich aan de grens van Moneybird (150 aanvragen per 5 minuten), wacht zelf als dat nodig is en probeert het na een "te veel aanvragen" opnieuw. Fouten zijn in gewoon Nederlands: onjuist token, ontbrekende rechten, geen verbinding.
+- **Worker als reserve.** Of een browser Moneybird rechtstreeks mag aanroepen (CORS) staat niet in de documentatie. Weigert je browser het, vul dan het adres van je eigen Lumika-Worker in; die geeft nu ook een paar leesaanroepen voor Moneybird door (`/moneybird/...`, alleen GET, vaste lijst van onderdelen, token alleen in de aanroep).
+
+### Nog niet gecontroleerd
+
+Deze versie is getest met een nagebouwd Moneybird (verzonnen gegevens), niet met het echte Moneybird. Controleer na het eerste laden: de aantallen, het totaal van de verkopen en de kosten met Moneybird, en een paar facturen en bankregels. Zie `docs/ARCHITECTURE.md` voor de aannames over de velden van Moneybird.
+
+### Technisch
+
+- `bank/moneybird.js` (aanroepen, paginering, snelheidsgrens, foutmeldingen), `domain/moneybird/map.js` (omzetting naar een plan, zuivere functies), `domain/moneybird/apply.js` (boeken, koppelen), `ui/moneybird.js` en `views/moneybird.js` (scherm). `worker/src/index.js` heeft een extra route; de beveiligingsregel (CSP) laat nu ook `https://moneybird.com` toe.
+- **Tests:** nagebouwde Moneybird in `tests/helpers/mock-moneybird.js`; nieuwe unit-tests voor bedragen en dagen, de aanroepen (token, snelheid, splitsen van een volle maand, Worker) en de omzetting en het boeken (schemacontrole, niets dubbel); een browsertest van de hele stroom.
+
 ## 8.4.0 (2026-12-16)
 
 Nieuw: **Instellingen als menu met pagina's, en standaardteksten die je zelf invult**, naar het voorbeeld van Moneybird. Schema 10: zie hieronder.

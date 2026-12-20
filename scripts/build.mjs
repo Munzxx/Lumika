@@ -55,7 +55,8 @@ const fragment = template
   .replace('/* @script */', () => script)
   .replaceAll('@version@', pkg.version);
 
-// The standalone page only talks to Google (sign-in, the user's own Drive and sending mail through Gmail) and to the user's own bunq Worker.
+// The standalone page only talks to Google (sign-in, the user's own Drive and sending mail through Gmail), to the user's own Worker
+// and to Moneybird (reading, when the person loads an administration).
 // Everything else is refused by the browser, so a mistake or a bad dependency cannot send data anywhere else.
 // The script is allowed by its hash, not by 'unsafe-inline'. Inline styles stay allowed: the markup uses style attributes.
 const inlineScript = /<script>([\s\S]*)<\/script>/.exec(fragment)?.[1];
@@ -67,7 +68,7 @@ const csp = [
   "style-src 'unsafe-inline' https://accounts.google.com/gsi/style",
   'font-src data:',
   "img-src 'self' data: blob:",
-  'connect-src https://www.googleapis.com https://gmail.googleapis.com https://accounts.google.com/gsi/ https://*.workers.dev',
+  'connect-src https://www.googleapis.com https://gmail.googleapis.com https://accounts.google.com/gsi/ https://*.workers.dev https://moneybird.com',
   'frame-src https://accounts.google.com/gsi/',
   "form-action 'none'",
   "base-uri 'none'",

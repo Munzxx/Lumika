@@ -7,6 +7,7 @@ import { effective, SECTIONS } from '../../domain/import/plan.js';
 import { receiptDay } from '../../domain/receipts.js';
 import { head, opt, selectField, textField } from '../components/html.js';
 import { bankLinkView } from './bank-link.js';
+import { moneybirdView } from './moneybird.js';
 import { currentPlan, importCategories, importer, isSelected } from '../importer.js';
 
 const ACTION_LABELS = {
@@ -148,5 +149,5 @@ export function viewImport(ctx) {
   const imp = importer();
   const plan = currentPlan();
   const picker = `<div class="btnrow"><label class="btn" style="display:inline-flex;align-items:center;cursor:pointer">Kies bestanden<input type="file" accept=".csv,.txt,text/csv,text/plain" multiple data-file="import" hidden></label>${imp.sources.files.length || imp.results.length ? '<button class="btn ghost" type="button" data-act="imp-clear">Alles wissen</button>' : ''}</div>`;
-  return `${head(ctx, 'Importeren', false)}<p class="lead">Lees exports van Shopify, Mollie, PayPal, Google Ads en je bank in. Lumika maakt eerst een controlelijst; er wordt niets geboekt voordat jij dat bevestigt. Je bankregels komen daarna op de pagina <a class="link" href="#bank">Bank</a>, waar je ze aan uitgaven en verkopen koppelt.</p>${DROPSHIPPING}${GUIDE}${picker}${bankLinkView(ctx)}${fileList(imp)}${mappingForm(imp)}${plan ? planView(imp, plan, ctx.data.receipts) : ''}${rulesView(ctx)}`;
+  return `${head(ctx, 'Importeren', false)}<p class="lead">Lees exports van Shopify, Mollie, PayPal, Google Ads en je bank in. Lumika maakt eerst een controlelijst; er wordt niets geboekt voordat jij dat bevestigt. Je bankregels komen daarna op de pagina <a class="link" href="#bank">Bank</a>, waar je ze aan uitgaven en verkopen koppelt.</p>${DROPSHIPPING}${GUIDE}${picker}${bankLinkView(ctx)}${moneybirdView()}${fileList(imp)}${mappingForm(imp)}${plan ? planView(imp, plan, ctx.data.receipts) : ''}${rulesView(ctx)}`;
 }

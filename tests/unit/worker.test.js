@@ -16,7 +16,7 @@ const run = (path, init = {}, env = {}, fetchImpl) => worker.fetch(new Request(`
 describe('Worker', () => {
   it('answers the browser check and the CORS preflight', async () => {
     const health = await run('/');
-    assert.deepEqual(await health.json(), { ok: true, service: 'lumika-bunq-proxy', environment: 'production' });
+    assert.deepEqual(await health.json(), { ok: true, service: 'lumika-bunq-proxy', environment: 'production', moneybird: true });
     const preflight = await run('/bunq/v1/session-server', { method: 'OPTIONS', headers: { Origin: 'https://x.example' } });
     assert.equal(preflight.status, 204);
     assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), '*');
