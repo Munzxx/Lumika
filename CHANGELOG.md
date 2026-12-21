@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 9.0.1 (2026-12-21)
+
+Verbetering: **Importeren heeft nu een eigen plek in het hoofdmenu.** Het stond onder *Bank*, maar daar horen Moneybird, Shopify-orders en bankbestanden niet samen. Het menu-item staat nu direct rechts van *Bank*. Op de telefoon stond het al apart onder *Meer*. De pagina zelf en de koppelingen vanaf Verkopen en Bank zijn niet veranderd. Geen schemawijziging.
+
 ## 9.0.0 (2026-12-20)
 
 Nieuw: **je boekhouding uit Moneybird laden** op de pagina Importeren: contacten, verkoopfacturen, inkoopfacturen en bonnen (als uitgaven) en banktransacties. Geen schemawijziging (schema blijft 10): je kunt terug naar 8.4.

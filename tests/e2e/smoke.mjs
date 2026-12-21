@@ -758,6 +758,13 @@ function sameFigures(name, actual, expected, tolerance) {
   // top bar
   const menu = flat(await page.locator('#nav').innerText());
   check('bovenbalk: hoofdmenu', ['Dashboard', 'Facturen', 'Kosten', 'Uren', 'Bank', 'Contacten'].every((t) => menu.includes(t)), menu);
+  check('bovenbalk: Importeren is een eigen menu-item', await page.locator('#nav > a:has-text("Importeren")').count() === 1);
+  check('bovenbalk: Importeren staat niet meer onder Bank', !(await page.locator('#nav details:has(summary:has-text("Bank")) .ddmenu').innerText({ timeout: 2000 }).catch(() => '')).includes('Importeren'));
+  await page.click('#nav > a:has-text("Importeren")');
+  await page.waitForTimeout(80);
+  check('bovenbalk: Importeren opent de importpagina met Moneybird', (await page.locator('#view').innerText()).includes('Moneybird'));
+  await page.goto(page.url().split('#')[0] + '#overzicht');
+  await page.waitForTimeout(80);
   check('bovenbalk: bedrijfsnaam rechts', (await page.locator('#topright').innerText()).includes('Testbedrijf'));
   await page.click('#nav details:has-text("Facturen") summary');
   check('bovenbalk: Facturen bevat Verkopen', (await page.locator('#nav details[open] .ddmenu').innerText()).includes('Verkopen'));

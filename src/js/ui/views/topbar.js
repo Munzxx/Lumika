@@ -15,7 +15,8 @@ export function menuModel(ctx) {
     { label: 'Facturen', items: [['verkoop', 'Verkopen'], ['factuur', 'Nieuwe factuur']] },
     { label: 'Kosten', items: [['uitgaven', 'Uitgaven'], ['bonnen', 'Bonnen'], ['terugkerend', 'Terugkerend']] },
     ...modules.map((m) => ({ label: m.nav.label, route: m.nav.id })),
-    { label: 'Bank', items: [['bank', 'Transacties'], ['import', 'Importeren'], ['prive', 'Privé']] },
+    { label: 'Bank', items: [['bank', 'Transacties'], ['prive', 'Privé']] },
+    { label: 'Importeren', route: 'import' },
     { label: 'Rapporten', items: [['resultaat', 'Winst en verlies'], ['balans', 'Balans'], ['beginbalans', 'Beginbalans en btw']] },
     { label: 'Contacten', route: 'contacten' },
   ];

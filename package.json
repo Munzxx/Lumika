@@ -1,6 +1,6 @@
 {
   "name": "lumika",
-  "version": "9.0.0",
+  "version": "9.0.1",
   "private": true,
   "description": "Bookkeeping for small Dutch businesses, with switchable sector modules",
   "type": "module",
