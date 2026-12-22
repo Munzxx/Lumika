@@ -1,5 +1,21 @@
 # Wijzigingen
 
+## 9.1.0 (2026-12-22)
+
+Nieuw: **Moneybird laden zonder Cloudflare.** Weigert je browser een rechtstreekse verbinding met Moneybird, dan kun je nu een klein **Google-script** gebruiken dat in je eigen Google-account draait, in plaats van een Cloudflare-Worker. Geen schemawijziging (schema blijft 10).
+
+### Nieuw
+
+- **Doorgeefscript voor Google Apps Script** (`worker/apps-script/Code.gs`). Het doet alleen leesaanroepen (GET) naar dezelfde vaste lijst van Moneybird-onderdelen als de Worker, bewaart en logt niets en gebruikt je token alleen voor die ene aanroep. Ieder gebruiker maakt zijn eigen script in zijn eigen Google-account; er is geen gedeelde dienst.
+- **Lumika herkent het adres zelf.** Het veld heet nu *Adres van je Google-script of Worker*. Een adres dat eindigt op `/exec` wordt als Google-script gebruikt, een gewoon Worker-adres als Worker. Een `/dev`-adres of een ander Google-adres wordt geweigerd met uitleg.
+- **Eenvoudige aanvraag voor Google.** Lumika stuurt tekst in de inhoud van de aanvraag, zonder koppen en zonder cookies, omdat een Google-script geen voorafgaande controle (preflight) beantwoordt. Het token staat dus nooit in het adres.
+- **Duidelijke meldingen:** geen verbinding met het script, of een antwoord dat niet van het script komt (bijvoorbeeld omdat het niet voor *Iedereen* is uitgerold of de code niet de nieuwste is).
+- Stap voor stap uitleg in `worker/README.md`. De beveiligingslijst in de pagina laat nu ook `script.google.com` en `script.googleusercontent.com` toe.
+
+### Nog niet gecontroleerd
+
+- Getest met een nagebouwd Google-script en een nagebouwde Moneybird, niet met het echte Google of het echte Moneybird. Of een browser het antwoord van een uitgerold script leest (zoals verwacht, na de doorverwijzing van Google) en of de Moneybird-aanroepen werken zoals gedocumenteerd, blijkt bij de eerste echte keer.
+
 ## 9.0.1 (2026-12-21)
 
 Verbetering: **Importeren heeft nu een eigen plek in het hoofdmenu.** Het stond onder *Bank*, maar daar horen Moneybird, Shopify-orders en bankbestanden niet samen. Het menu-item staat nu direct rechts van *Bank*. Op de telefoon stond het al apart onder *Meer*. De pagina zelf en de koppelingen vanaf Verkopen en Bank zijn niet veranderd. Geen schemawijziging.

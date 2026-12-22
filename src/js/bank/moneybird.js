@@ -9,12 +9,42 @@
 // rate limit of 150 requests per 5 minutes) and the pages of the resources read below.
 //
 // Whether a browser may call moneybird.com directly (CORS) is not documented. When the browser refuses, the
-// same calls can go through the person's own Lumika Worker (worker/), which forwards only these GET calls.
+// same calls can go through a small relay of the person's own that forwards only these GET calls: a Cloudflare Worker
+// (worker/src/index.js) or a Google Apps Script (worker/apps-script/Code.gs). Both keep nothing.
 
 import { addDays } from '../core/dates.js';
 import { cleanProxyUrl } from './bunq.js';
 
 export { cleanProxyUrl };
+
+const SCRIPT_PATH = /^\/(?:a\/macros\/[A-Za-z0-9.-]{1,100}\/|macros\/)s\/[A-Za-z0-9_-]{10,200}\/exec$/;
+
+/** True for the address of a Google Apps Script web app. */
+export const isScriptUrl = (address) => /^https:\/\/script\.google\.com\//.test(String(address ?? ''));
+
+/**
+ * The address of the person's relay: either a Worker (only the address, no path) or a Google Apps Script web app
+ * (the address that ends in /exec).
+ * @returns {{url: string, kind: 'worker'|'script'} | {error: string}}
+ */
+export function cleanRelayUrl(input) {
+  const text = String(input ?? '').trim();
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    return { error: 'Dit is geen geldig adres. Het begint met https://' };
+  }
+  if (url.hostname !== 'script.google.com') {
+    const clean = cleanProxyUrl(text);
+    return clean.error ? clean : { url: clean.url, kind: 'worker' };
+  }
+  const path = url.pathname.replace(/\/+$/, '');
+  if (url.protocol !== 'https:' || url.search || url.hash || !SCRIPT_PATH.test(path)) {
+    return { error: 'Dit is niet het adres van een Google-script. Gebruik het adres van de web-app dat eindigt op /exec (niet /dev).' };
+  }
+  return { url: `${url.origin}${path}`, kind: 'script' };
+}
 
 export const MONEYBIRD_HOST = 'https://moneybird.com';
 export const PER_PAGE = 100;
@@ -54,7 +84,8 @@ export function createClient({ token, proxy = '', fetchImpl, sleep = (ms) => new
   const secret = String(token ?? '').trim();
   if (secret === '') throw new MoneybirdError('auth', 'Vul je Moneybird-token in.');
   if (/[^\x21-\x7e]/.test(secret)) throw new MoneybirdError('auth', 'Het token bevat tekens die er niet in horen. Kopieer het opnieuw, zonder spaties of regeleinden.');
-  const base = proxy ? `${proxy}/moneybird` : MONEYBIRD_HOST;
+  const script = isScriptUrl(proxy);
+  const base = script ? '' : proxy ? `${proxy}/moneybird` : MONEYBIRD_HOST;
   const doFetch = fetchImpl ?? globalThis.fetch.bind(globalThis);
   const sent = [];
   let requests = 0;
@@ -71,49 +102,76 @@ export function createClient({ token, proxy = '', fetchImpl, sleep = (ms) => new
     sent.push(now());
   }
 
+  /** One call to Moneybird, straight or through the relay. Gives the status, the text of the answer and Retry-After. */
+  async function send(path, query) {
+    const search = new URLSearchParams(query).toString();
+    if (script) {
+      // A "simple" request (text/plain, no custom headers) so the browser needs no preflight, which Apps Script cannot answer.
+      // The token travels in the body, never in the address.
+      let response;
+      try {
+        response = await doFetch(proxy, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit', body: JSON.stringify({ path: `/api/v2${path}.json`, query, token: secret }) });
+      } catch {
+        throw new MoneybirdError('network', 'Geen verbinding met je Google-script. Controleer het adres, en of het script is uitgerold voor "Iedereen" (zie worker/README.md).');
+      }
+      const raw = await response.text();
+      let envelope = null;
+      try {
+        envelope = JSON.parse(raw);
+      } catch {
+        // an HTML page of Google, for example the sign-in page
+      }
+      if (!response.ok || !envelope || !Number.isInteger(envelope.status) || typeof envelope.body !== 'string') {
+        throw new MoneybirdError('network', 'Je Google-script gaf geen bruikbaar antwoord. Controleer of het is uitgerold voor "Iedereen" en of je de nieuwste code hebt geplakt (zie worker/README.md).');
+      }
+      return { status: envelope.status, ok: envelope.status >= 200 && envelope.status < 300, text: envelope.body, retryAfter: Number(envelope.retryAfter) };
+    }
+    const url = `${base}/api/v2${path}.json${search ? `?${search}` : ''}`;
+    let response;
+    try {
+      response = await doFetch(url, { method: 'GET', headers: { Authorization: `Bearer ${secret}`, Accept: 'application/json' } });
+    } catch {
+      throw new MoneybirdError('network', proxy
+        ? 'Geen verbinding met je Worker. Controleer het adres.'
+        : 'Je browser kreeg geen antwoord van Moneybird. Dat kan aan je verbinding liggen, of Moneybird laat deze pagina niet rechtstreeks toe. Vul in dat laatste geval het adres van je eigen doorgeefadres in: een Google-script of een Worker (zie worker/README.md).');
+    }
+    return { status: response.status, ok: response.ok, text: await response.text(), retryAfter: Number(response.headers?.get?.('Retry-After')) };
+  }
+
   /** One GET call. `path` starts with a slash and has no ".json"; `query` is an object of strings. */
   async function get(path, query = {}) {
-    const search = new URLSearchParams(query).toString();
-    const url = `${base}/api/v2${path}.json${search ? `?${search}` : ''}`;
     let attempt = 0;
     for (;;) {
       await pace();
       requests += 1;
-      let response;
-      try {
-        response = await doFetch(url, { method: 'GET', headers: { Authorization: `Bearer ${secret}`, Accept: 'application/json' } });
-      } catch {
-        throw new MoneybirdError('network', proxy
-          ? 'Geen verbinding met je Worker. Controleer het adres.'
-          : 'Je browser kreeg geen antwoord van Moneybird. Dat kan aan je verbinding liggen, of Moneybird laat deze pagina niet rechtstreeks toe. Vul in dat laatste geval het adres van je Lumika-Worker in (zie worker/README.md).');
-      }
-      const text = await response.text();
+      const response = await send(path, query);
+      const { status, text } = response;
       if (response.ok) {
         try {
           return JSON.parse(text);
         } catch {
-          throw new MoneybirdError('data', 'Het antwoord van Moneybird is niet te lezen.', response.status);
+          throw new MoneybirdError('data', 'Het antwoord van Moneybird is niet te lezen.', status);
         }
       }
       const detail = describeBody(text);
-      if (response.status === 401) throw new MoneybirdError('auth', 'Moneybird accepteert dit token niet. Het is onjuist, ingetrokken of verlopen.', 401);
-      if (response.status === 403) throw new MoneybirdError('scope', `Dit token mag dit onderdeel niet lezen. Maak in Moneybird een token met de rechten voor verkoopfacturen, documenten, bank en instellingen.${detail ? ` (${detail})` : ''}`, 403);
-      if (response.status === 429 && attempt < 3) {
+      if (status === 401) throw new MoneybirdError('auth', 'Moneybird accepteert dit token niet. Het is onjuist, ingetrokken of verlopen.', 401);
+      if (status === 403) throw new MoneybirdError('scope', `Dit token mag dit onderdeel niet lezen. Maak in Moneybird een token met de rechten voor verkoopfacturen, documenten, bank en instellingen.${detail ? ` (${detail})` : ''}`, 403);
+      if (status === 429 && attempt < 3) {
         attempt += 1;
-        const header = Number(response.headers?.get?.('Retry-After'));
+        const header = response.retryAfter;
         const seconds = Number.isFinite(header) && header > 0 ? Math.min(header, 300) : 60;
         onWait(seconds);
         await sleep(seconds * 1000);
         continue;
       }
-      if (response.status === 429) throw new MoneybirdError('rate', 'Moneybird vraagt om even te wachten (te veel aanvragen). Probeer het over een paar minuten opnieuw.', 429);
-      if (response.status >= 500 && attempt < 2) {
+      if (status === 429) throw new MoneybirdError('rate', 'Moneybird vraagt om even te wachten (te veel aanvragen). Probeer het over een paar minuten opnieuw.', 429);
+      if (status >= 500 && attempt < 2) {
         attempt += 1;
         await sleep(2000 * attempt);
         continue;
       }
-      if (response.status >= 500) throw new MoneybirdError('server', `Moneybird heeft een storing (code ${response.status}). Probeer het later opnieuw.`, response.status);
-      throw new MoneybirdError('request', `Moneybird weigerde de aanvraag (code ${response.status})${detail ? `: ${detail}` : ''}.`, response.status);
+      if (status >= 500) throw new MoneybirdError('server', `Moneybird heeft een storing (code ${status}). Probeer het later opnieuw.`, status);
+      throw new MoneybirdError('request', `Moneybird weigerde de aanvraag (code ${status})${detail ? `: ${detail}` : ''}.`, status);
     }
   }
 

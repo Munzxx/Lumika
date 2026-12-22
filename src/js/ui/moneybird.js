@@ -7,7 +7,7 @@
 
 import { today } from '../core/clock.js';
 import { isValidIso, yearOf } from '../core/dates.js';
-import { cleanProxyUrl, createClient, fetchAdministration, listAdministrations, listFinancialAccounts, MoneybirdError } from '../bank/moneybird.js';
+import { cleanRelayUrl, createClient, fetchAdministration, listAdministrations, listFinancialAccounts, MoneybirdError } from '../bank/moneybird.js';
 import { applyPlan } from '../domain/moneybird/apply.js';
 import { buildPlan } from '../domain/moneybird/map.js';
 import { loadLink } from '../store/bank-link.js';
@@ -20,7 +20,7 @@ let token = ''; // memory only, see the top of this file
 export const moneybirdState = () =>
   (state.moneybird ??= { busy: false, error: '', note: '', step: '', wait: 0, proxy: '', admins: null, accounts: {}, plan: null, administration: '' });
 
-/** The Worker address to show as an example: the one that is already used for bunq. It is never used without being filled in. */
+/** An address to show as an example: the Worker that is already used for bunq, if there is one. It is never used without being filled in. */
 export const suggestedProxy = () => loadLink()?.proxy || '';
 
 export const hasToken = () => token !== '';
@@ -67,7 +67,7 @@ export function submitMoneybirdConnect(form) {
   if (typed === '') return { error: 'Vul je Moneybird-token in.' };
   let proxy = '';
   if (proxyText !== '') {
-    const clean = cleanProxyUrl(proxyText);
+    const clean = cleanRelayUrl(proxyText);
     if (clean.error) return { error: clean.error };
     proxy = clean.url;
   }

@@ -1,7 +1,9 @@
 // A made-up Moneybird server for tests. It checks the token, pages lists like the real one (page and per_page, at most
 // 100) and answers the period filter of the bank transactions. Only invented data: no name, number or amount is real.
 
-const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
+// The answers are plain objects, so a fake of Google Apps Script (which works synchronously) can use them too.
+const json = (status, body, headers = {}) => ({ status, body, headers });
+const asResponse = ({ status, body, headers }) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 
 export const TOKEN = 'test-token-abcdefghijklmnop';
 
@@ -92,12 +94,13 @@ export function mockMoneybird({ token = TOKEN, tooMany, mutations = MUTATIONS, s
     return rows.slice((number - 1) * per, number * per);
   }
 
-  async function handle(request) {
-    const url = new URL(request.url);
-    log.push(`${request.method} ${url.pathname}${url.search}`);
-    headersSeen.push(Object.fromEntries(request.headers));
-    if (request.method !== 'GET') return json(405, { error: 'method not allowed' });
-    if (request.headers.get('authorization') !== `Bearer ${token}`) return json(401, { error: 'Invalid token' });
+  /** The whole server, synchronously: `method`, the full address and the request headers (names in lower case). */
+  function answer(method, address, headers) {
+    const url = new URL(address);
+    log.push(`${method} ${url.pathname}${url.search}`);
+    headersSeen.push(headers);
+    if (method !== 'GET') return json(405, { error: 'method not allowed' });
+    if (headers.authorization !== `Bearer ${token}`) return json(401, { error: 'Invalid token' });
     if (refusals > 0) {
       refusals -= 1;
       return json(429, { error: 'Too many requests' }, tooMany.retryAfter ? { 'Retry-After': String(tooMany.retryAfter) } : {});
@@ -122,5 +125,8 @@ export function mockMoneybird({ token = TOKEN, tooMany, mutations = MUTATIONS, s
       default: return json(404, { error: 'not found' });
     }
   }
-  return { handle, log, headersSeen };
+  async function handle(request) {
+    return asResponse(answer(request.method, request.url, Object.fromEntries(request.headers)));
+  }
+  return { handle, answer, log, headersSeen };
 }

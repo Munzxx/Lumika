@@ -68,7 +68,7 @@ const csp = [
   "style-src 'unsafe-inline' https://accounts.google.com/gsi/style",
   'font-src data:',
   "img-src 'self' data: blob:",
-  'connect-src https://www.googleapis.com https://gmail.googleapis.com https://accounts.google.com/gsi/ https://*.workers.dev https://moneybird.com',
+  'connect-src https://www.googleapis.com https://gmail.googleapis.com https://accounts.google.com/gsi/ https://*.workers.dev https://moneybird.com https://script.google.com https://script.googleusercontent.com',
   'frame-src https://accounts.google.com/gsi/',
   "form-action 'none'",
   "base-uri 'none'",

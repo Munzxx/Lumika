@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import worker from '../../worker/src/index.js';
 import { mockBunq, payment } from '../helpers/mock-bunq.js';
+import { fakeAppsScript, SCRIPT_URL } from '../helpers/fake-apps-script.js';
 import { mockMoneybird, TOKEN as MB_TOKEN } from '../helpers/mock-moneybird.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -731,6 +732,46 @@ function sameFigures(name, actual, expected, tolerance) {
   await page.waitForFunction(() => document.body.innerText.includes('Er is niets nieuws om te boeken'));
   check('moneybird: opnieuw laden boekt niets dubbel', flat(await page.locator('#view').innerText()).includes('staan al in Lumika'));
   check('moneybird: tweede keer geen boekknop', await page.locator('[data-act=mb-apply]').isDisabled());
+  await context.close();
+}
+
+// --- 5d3. Moneybird through the person's own Google Apps Script (the real Code.gs against a made-up Moneybird) -----
+{
+  const script = fakeAppsScript(mockMoneybird());
+  const { context, page } = await open();
+  const methods = [];
+  const addresses = [];
+  await page.route('https://script.google.com/**', async (route) => {
+    const req = route.request();
+    methods.push(req.method());
+    addresses.push(req.url());
+    const response = await script.fetchImpl(req.url(), { method: req.method(), headers: req.headers(), body: req.postData() ?? '' });
+    await route.fulfill({ status: response.status, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: await response.text() });
+  });
+  await page.check('input[name=kor][value=no]');
+  await submit(page, 'welcome');
+  await go(page, 'import');
+
+  await page.fill('form[data-form=mbconnect] [name=mbtoken]', MB_TOKEN);
+  await page.fill('form[data-form=mbconnect] [name=mbproxy]', 'https://script.google.com/macros/s/AKfycbTEST0123456789abcdef/dev');
+  await submit(page, 'mbconnect');
+  await page.waitForSelector('.sec .err:has-text("/exec")');
+  check('moneybird-script: een /dev-adres wordt met uitleg geweigerd', methods.length === 0);
+
+  await page.fill('form[data-form=mbconnect] [name=mbtoken]', MB_TOKEN);
+  await page.fill('form[data-form=mbconnect] [name=mbproxy]', SCRIPT_URL);
+  await submit(page, 'mbconnect');
+  await page.waitForSelector('form[data-form=mbfetch]');
+  await page.fill('form[data-form=mbfetch] [name=since]', '2026-10-01');
+  await submit(page, 'mbfetch');
+  await page.waitForSelector('[data-act=mb-apply]');
+  const planText = flat(await page.locator('#view').innerText());
+  check('moneybird-script: controlelijst via het script toont de aantallen', planText.includes('3 verkoopfacturen') && planText.includes('3 uitgaven') && planText.includes('5 bankregels') && planText.includes('3 contacten'), planText.slice(0, 600));
+  check('moneybird-script: de browser stuurt alleen POST (geen voorafgaande controle)', methods.length > 5 && methods.every((m) => m === 'POST'), methods.join(','));
+  check('moneybird-script: het token staat niet in een adres', addresses.every((a) => !a.includes(MB_TOKEN)) && script.posted.every((p) => !Object.keys(p.headers).some((k) => /authorization/i.test(k))));
+  check('moneybird-script: het script geeft alleen leesaanroepen door aan Moneybird', script.upstream.length > 5 && script.upstream.every((u) => u.options.method === 'get' && u.address.startsWith('https://moneybird.com/api/v2/')));
+  check('moneybird-script: token is na het ophalen vergeten', (await page.locator('form[data-form=mbfetch]').count()) === 0);
+  check('moneybird-script: er is nog niets geboekt', (await stored(page)).entries.length === 0);
   await context.close();
 }
 

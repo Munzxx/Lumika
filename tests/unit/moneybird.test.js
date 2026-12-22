@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import worker from '../../worker/src/index.js';
-import { createClient, fetchAdministration, fetchMutations, listAdministrations, listFinancialAccounts, MoneybirdError, periodEnd } from '../../src/js/bank/moneybird.js';
+import { cleanRelayUrl, createClient, fetchAdministration, fetchMutations, listAdministrations, listFinancialAccounts, MoneybirdError, periodEnd } from '../../src/js/bank/moneybird.js';
 import { applyPlan } from '../../src/js/domain/moneybird/apply.js';
 import { buildPlan, buildLines, dayOf, decimalToCents, quantityToHundredths } from '../../src/js/domain/moneybird/map.js';
 import { parseData } from '../../src/js/store/schema.js';
+import { fakeAppsScript, SCRIPT_URL } from '../helpers/fake-apps-script.js';
 import { mockMoneybird, MUTATIONS, TOKEN } from '../helpers/mock-moneybird.js';
 import { dataWith, sale } from './helpers.js';
 
@@ -275,5 +276,121 @@ describe('Moneybird plan', () => {
 describe('mock data is consistent', () => {
   it('has the made-up transactions the tests rely on', () => {
     assert.equal(MUTATIONS.length, 6);
+  });
+});
+
+describe('through a Google Apps Script of the person (worker/apps-script/Code.gs)', () => {
+  const parts = { contacts: true, sales: true, purchases: true, bank: true };
+
+  it('reads everything the same way as a direct call, with only reads sent on to Moneybird', async () => {
+    const mock = mockMoneybird();
+    const script = fakeAppsScript(mock);
+    const client = createClient({ token: TOKEN, proxy: SCRIPT_URL, fetchImpl: script.fetchImpl, sleep: noSleep });
+    assert.equal((await listAdministrations(client)).length, 1);
+    const raw = await fetchAdministration(client, { administrationId: '1001', since: '2026-10-01', today: '2026-11-08', accountIds: ['501'], parts });
+    const reference = await fetchAdministration(createClient({ token: TOKEN, fetchImpl: direct(mockMoneybird()) }), { administrationId: '1001', since: '2026-10-01', today: '2026-11-08', accountIds: ['501'], parts });
+    assert.deepEqual(raw, reference);
+    assert.ok(script.upstream.length > 5);
+    assert.ok(script.upstream.every((u) => u.address.startsWith('https://moneybird.com/api/v2/') && u.options.method === 'get'));
+    assert.ok(script.upstream.every((u) => u.options.headers.Authorization === `Bearer ${TOKEN}` && u.options.followRedirects === false));
+  });
+
+  it('sends a simple request: text in the body, the token not in the address or a header, no cookies', async () => {
+    const script = fakeAppsScript(mockMoneybird());
+    const client = createClient({ token: TOKEN, proxy: SCRIPT_URL, fetchImpl: script.fetchImpl });
+    await listAdministrations(client);
+    const [request] = script.posted;
+    assert.equal(request.method, 'POST');
+    assert.deepEqual(Object.keys(request.headers), ['Content-Type']);
+    assert.match(request.headers['Content-Type'], /^text\/plain/);
+    assert.equal(request.credentials, 'omit');
+    assert.deepEqual(JSON.parse(request.body), { path: '/api/v2/administrations.json', query: {}, token: TOKEN });
+  });
+
+  it('forwards nothing but the listed reads', async () => {
+    const mock = mockMoneybird();
+    const script = fakeAppsScript(mock);
+    const ask = (body) => JSON.parse(script.doPost(typeof body === 'string' ? body : JSON.stringify(body)).text);
+    const token = TOKEN;
+    for (const [label, body] of [
+      ['another path', { path: '/api/v2/1001/sales_invoices/5001.json', query: {}, token }],
+      ['a path with a detour', { path: '/api/v2/1001/contacts.json/../../x.json', query: {}, token }],
+      ['a path that is not a list', { path: '/api/v2/1001/ledger_accounts.json', query: {}, token }],
+      ['another host in the path', { path: '//evil.example/api/v2/administrations.json', query: {}, token }],
+      ['an administration that is not a number', { path: '/api/v2/abc/contacts.json', query: {}, token }],
+      ['no path', { query: {}, token }],
+      ['a path that is not text', { path: 5, query: {}, token }],
+    ]) assert.equal(ask(body).status, 403, label);
+    for (const [label, query] of [
+      ['an unknown query', { page: '1', evil: '1' }],
+      ['another filter', { filter: 'state:all' }],
+      ['a page that is not a number', { page: '1; drop' }],
+      ['a value that is not text', { page: 1 }],
+      ['a list as query', ['page']],
+      ['a prototype key', { constructor: 'x' }],
+    ]) assert.equal(ask({ path: '/api/v2/1001/contacts.json', query, token }).status, 400, label);
+    for (const [label, bad] of [['no token', undefined], ['a short token', 'abc'], ['a token with a space', 'abcdefghij klmnop'], ['a token that is not text', 12345678901]]) {
+      assert.equal(ask({ path: '/api/v2/administrations.json', query: {}, token: bad }).status, 401, label);
+    }
+    assert.equal(ask('not json').status, 400);
+    assert.equal(ask('').status, 400);
+    assert.equal(ask('null').status, 400);
+    assert.equal(ask(`{"path":"/api/v2/administrations.json","token":"${'x'.repeat(5000)}"}`).status, 400);
+    assert.equal(script.upstream.length, 0, 'nothing may reach Moneybird');
+    const refusal = ask({ path: '/x', query: {}, token });
+    assert.ok(!JSON.stringify(refusal).includes(token));
+  });
+
+  it('shows that it is running when its address is opened', () => {
+    const answer = JSON.parse(fakeAppsScript(mockMoneybird()).doGet().text);
+    assert.deepEqual(answer, { ok: true, service: 'lumika-moneybird-relay', version: 1 });
+  });
+
+  it('passes Moneybird\'s answers and Retry-After on, and the client waits and tries again', async () => {
+    const mock = mockMoneybird({ tooMany: { fails: 2, retryAfter: 7 } });
+    const script = fakeAppsScript(mock);
+    const waits = [];
+    const client = createClient({ token: TOKEN, proxy: SCRIPT_URL, fetchImpl: script.fetchImpl, sleep: async (ms) => { waits.push(ms); }, onWait: () => {} });
+    assert.equal((await listAdministrations(client)).length, 1);
+    assert.deepEqual(waits, [7000, 7000]);
+    const wrong = createClient({ token: 'wrong-token-1234567890-secret', proxy: SCRIPT_URL, fetchImpl: fakeAppsScript(mockMoneybird()).fetchImpl });
+    await assert.rejects(listAdministrations(wrong), (error) => error.kind === 'auth' && !error.message.includes('wrong-token'));
+  });
+
+  it('turns a refused quota or an unreachable Moneybird into a normal answer for the client', async () => {
+    const quota = fakeAppsScript(mockMoneybird(), { failWith: 'Service invoked too many times for one day: urlfetch.' });
+    assert.equal(JSON.parse(quota.doPost(JSON.stringify({ path: '/api/v2/administrations.json', query: {}, token: TOKEN })).text).status, 429);
+    const down = fakeAppsScript(mockMoneybird(), { failWith: 'DNS error: https://moneybird.com/x' });
+    const answer = JSON.parse(down.doPost(JSON.stringify({ path: '/api/v2/administrations.json', query: {}, token: TOKEN })).text);
+    assert.equal(answer.status, 502);
+    assert.ok(!answer.body.includes('DNS') && !answer.body.includes(TOKEN));
+  });
+
+  it('explains what is wrong when Google does not answer like the script', async () => {
+    const wrongAddress = createClient({ token: TOKEN, proxy: 'https://script.google.com/macros/s/AKfycbOTHER0123456789abc/exec', fetchImpl: fakeAppsScript(mockMoneybird()).fetchImpl });
+    await assert.rejects(listAdministrations(wrongAddress), (error) => error.kind === 'network' && /Google-script/.test(error.message) && !error.message.includes(TOKEN));
+    const signInPage = async () => new Response('<!doctype html><title>Sign in</title>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+    const notDeployed = createClient({ token: TOKEN, proxy: SCRIPT_URL, fetchImpl: signInPage });
+    await assert.rejects(listAdministrations(notDeployed), (error) => error.kind === 'network' && /Iedereen/.test(error.message) && !error.message.includes(TOKEN));
+    const odd = createClient({ token: TOKEN, proxy: SCRIPT_URL, fetchImpl: async () => new Response('{"status":"x"}') });
+    await assert.rejects(listAdministrations(odd), (error) => error.kind === 'network');
+  });
+
+  it('recognises the address of a script and of a Worker, and refuses the rest', () => {
+    assert.deepEqual(cleanRelayUrl(` ${SCRIPT_URL}/ `), { url: SCRIPT_URL, kind: 'script' });
+    assert.deepEqual(cleanRelayUrl('https://script.google.com/a/macros/voorbeeld.nl/s/AKfycbTEST0123456789abcdef/exec'), { url: 'https://script.google.com/a/macros/voorbeeld.nl/s/AKfycbTEST0123456789abcdef/exec', kind: 'script' });
+    assert.deepEqual(cleanRelayUrl('https://lumika-test.example.workers.dev/'), { url: 'https://lumika-test.example.workers.dev', kind: 'worker' });
+    for (const bad of [
+      'https://script.google.com/macros/s/AKfycbTEST0123456789abcdef/dev',
+      'https://script.google.com/macros/s/AKfycbTEST0123456789abcdef/exec?x=1',
+      'https://script.google.com/macros/s/kort/exec',
+      'https://script.google.com/home',
+      'http://script.google.com/macros/s/AKfycbTEST0123456789abcdef/exec',
+      'https://script.google.com.evil.example/macros/s/AKfycbTEST0123456789abcdef/exec',
+      'script.google.com/macros/s/AKfycbTEST0123456789abcdef/exec',
+      '',
+      'http://example.com',
+    ]) assert.ok(cleanRelayUrl(bad).error, bad);
+    assert.match(cleanRelayUrl('https://script.google.com/macros/s/AKfycbTEST0123456789abcdef/dev').error, /exec/);
   });
 });

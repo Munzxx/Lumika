@@ -10,7 +10,7 @@ const GUIDE = `<details class="panel guide"><summary><b>Zo laad je je Moneybird-
   <ol class="hint">
     <li>Maak in Moneybird een persoonlijk API-token (Gebruiker, Applicaties of Persoonlijke API-tokens; de namen kunnen verschillen). Vink verkoopfacturen, documenten, bank en instellingen aan. Een token geeft Moneybird-toegang tot je hele administratie, dus bewaar het nergens en verwijder het in Moneybird als je klaar bent.</li>
     <li>Plak het token hieronder. Het blijft in het geheugen van deze pagina, wordt alleen naar Moneybird gestuurd en is na het ophalen vergeten. Lumika leest alleen; er wordt niets in Moneybird gewijzigd.</li>
-    <li>Weigert je browser de verbinding met Moneybird? Vul dan het adres van je eigen Lumika-Worker in (zie <code>worker/README.md</code>). Die geeft alleen leesaanroepen door en bewaart niets.</li>
+    <li>Weigert je browser de verbinding met Moneybird? Maak dan eenmalig je eigen doorgeefadres: een klein Google-script in je eigen Google-account (geen kosten, geen Cloudflare) of een Worker. Zie <code>worker/README.md</code>. Het geeft alleen leesaanroepen door en bewaart niets. Plak het adres in het tweede veld.</li>
     <li>Kies wat je wilt ophalen. Je krijgt eerst een lijst te zien. Wat Lumika niet netjes kan overnemen, bijvoorbeeld creditfacturen of facturen met meerdere btw-tarieven, wordt overgeslagen en met de reden getoond.</li>
     <li>Laad je later opnieuw, dan worden facturen en banktransacties die er al zijn niet nog eens geboekt.</li>
   </ol></details>`;
@@ -24,7 +24,7 @@ const status = (mb) => {
 function connectForm(mb) {
   return `<form class="form" data-form="mbconnect" novalidate autocomplete="off">
     <label class="f span2"><span>Moneybird-token</span><input name="mbtoken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-    <label class="f span2"><span>Adres van je Worker (alleen nodig als de browser Moneybird weigert)</span><input name="mbproxy" inputmode="url" placeholder="${esc(suggestedProxy() || 'https://lumika-bunq-proxy.jouwnaam.workers.dev')}" value="${esc(mb.proxy)}" autocomplete="off" autocapitalize="off"></label>
+    <label class="f span2"><span>Adres van je Google-script of Worker (alleen nodig als de browser Moneybird weigert)</span><input name="mbproxy" inputmode="url" placeholder="${esc(suggestedProxy() || 'https://script.google.com/macros/s/…/exec')}" value="${esc(mb.proxy)}" autocomplete="off" autocapitalize="off"></label>
     <p class="err" role="alert" hidden></p>
     <div class="actions"><button class="btn" type="submit"${mb.busy ? ' disabled' : ''}>Verbind met Moneybird</button></div></form>`;
 }
