@@ -205,18 +205,57 @@ export function mapSale(invoice, { rates, kor = false }) {
 
 const DOC_STATES_OPEN = new Set(['open', 'pending_payment', 'late', 'reminded']);
 
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const euro = (cents) => `€ ${(cents / 100).toFixed(2).replace('.', ',')}`;
+
+/**
+ * What was paid on a document: the payments on the document itself plus the payments of bank transactions that point to it
+ * (`bankPayments`, by document id). A payment that is in both is counted once.
+ * @returns {{count: number, cents: number, unreadable: boolean, lastDay: string}}
+ */
+export function paymentsOf(doc, bankPayments = new Map()) {
+  const seen = new Set();
+  const list = [];
+  for (const payment of [...(Array.isArray(doc?.payments) ? doc.payments : []), ...(bankPayments.get(String(doc?.id)) ?? [])]) {
+    if (!payment || typeof payment !== 'object') continue;
+    if (payment.id !== undefined && payment.id !== null) {
+      const key = String(payment.id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    list.push(payment);
+  }
+  const prices = list.map((payment) => decimalToCents(payment.price));
+  const days = list.map((payment) => dayOf(payment.payment_date)).filter(Boolean).sort();
+  return { count: list.length, cents: prices.filter((c) => !Number.isNaN(c)).reduce((sum, c) => sum + c, 0), unreadable: prices.some(Number.isNaN), lastDay: days.at(-1) ?? '' };
+}
+
+/** The payments of bank transactions, by the id of the purchase document they pay. */
+export function bankPaymentsByDocument(mutations) {
+  const out = new Map();
+  for (const mutation of mutations ?? []) {
+    for (const payment of mutation?.payments ?? []) {
+      if (!payment || payment.invoice_type === 'SalesInvoice' || payment.invoice_id === undefined || payment.invoice_id === null) continue;
+      const key = String(payment.invoice_id);
+      out.set(key, [...(out.get(key) ?? []), { ...payment, payment_date: payment.payment_date ?? mutation.date }]);
+    }
+  }
+  return out;
+}
+
 /**
  * A purchase invoice ('purchase') or a receipt ('receipt') as an expense. The amount is the total including btw.
+ * With the state "saved" Moneybird does not say whether it was paid; then the payments decide (see `paymentsOf`): paid in full
+ * is paid on the last payment day, anything else is booked as not yet paid. `basis` tells which of these it was.
  */
-export function mapExpense(doc, kind, { rates }) {
+export function mapExpense(doc, kind, { rates, bankPayments = new Map() }) {
   const state = String(doc?.state ?? '');
   const reference = cut(doc?.reference, 40);
   const label = `${kind === 'receipt' ? 'Bon' : 'Inkoopfactuur'} ${reference || `(${doc?.id})`}`;
   const skip = (reason) => ({ skip: reason, label });
   if (doc?.id === undefined) return skip('geen nummer in Moneybird');
   if (state === 'new') return skip('nog niet verwerkt in Moneybird');
-  const paid = state === 'paid' || (state === 'saved' && kind === 'receipt');
-  if (!paid && !DOC_STATES_OPEN.has(state)) return skip(state === 'saved' ? 'status "opgeslagen": niet te zien of dit al betaald is' : `onbekende status "${cut(state, 30)}"`);
+  if (state !== 'paid' && state !== 'saved' && !DOC_STATES_OPEN.has(state)) return skip(`onbekende status "${cut(state, 30)}"`);
   if (doc.revenue_invoice) return skip('een verkoopfactuur die als document is vastgelegd');
   if (doc.currency && doc.currency !== 'EUR') return skip(`niet in euro's (${cut(doc.currency, 6)})`);
   const date = dayOf(doc.date);
@@ -231,6 +270,22 @@ export function mapExpense(doc, kind, { rates }) {
   const warnings = [];
   const vatDifference = gross - vatInGross(gross, found.rate) - net;
   if (vatDifference !== 0) warnings.push(`de btw wijkt ${Math.abs(vatDifference)} cent af van Moneybird; Lumika rekent de btw uit het totaal`);
+  const payments = paymentsOf(doc, bankPayments);
+  let paid = state === 'paid';
+  let basis = '';
+  if (state === 'saved') {
+    if (payments.count === 0) basis = 'none';
+    else if (payments.unreadable) {
+      basis = 'unreadable';
+      warnings.push('er is een betaling in Moneybird gevonden, maar het bedrag is niet te lezen; overgenomen als nog niet betaald');
+    } else if (payments.cents >= gross) {
+      basis = 'paid';
+      paid = true;
+    } else {
+      basis = 'partial';
+      warnings.push(`in Moneybird deels betaald (${euro(payments.cents)} van ${euro(gross)}); overgenomen als nog niet betaald`);
+    }
+  }
   const entry = {
     type: 'exp',
     date,
@@ -245,11 +300,8 @@ export function mapExpense(doc, kind, { rates }) {
     src: `${kind === 'receipt' ? SOURCE.receipt : SOURCE.purchase}${doc.id}`,
   };
   if (!paid) entry.status = 'open';
-  else {
-    const payments = (doc.payments ?? []).map((p) => dayOf(p?.payment_date)).filter(Boolean).sort();
-    entry.paidDate = state === 'paid' ? payments.at(-1) || dayOf(doc.paid_at) || date : date;
-  }
-  return { entry, warnings, label };
+  else entry.paidDate = payments.lastDay || (state === 'paid' ? dayOf(doc.paid_at) : '') || date;
+  return { entry, warnings, label, basis };
 }
 
 // --- contacts -----------------------------------------------------------------------------------
@@ -318,7 +370,7 @@ export function buildPlan(raw, data) {
   const knownSources = new Set(data.entries.map((e) => e.src).filter(Boolean));
   const knownKeys = new Set(data.bankLines.map((l) => l.key));
   const usedNumbers = new Set(data.entries.filter((e) => e.type === 'inc' && e.number).map((e) => e.number));
-  const plan = { contacts: [], sales: [], expenses: [], bank: [], skipped: [], known: { sales: 0, expenses: 0, bank: 0, contacts: 0 }, ignored: { drafts: 0 }, notes: [] };
+  const plan = { contacts: [], sales: [], expenses: [], bank: [], skipped: [], known: { sales: 0, expenses: 0, bank: 0, contacts: 0 }, ignored: { drafts: 0 }, notes: [], stats: [] };
   const skip = (group, label, reason) => plan.skipped.push({ group, label, reason });
 
   const customerIds = new Set();
@@ -349,10 +401,23 @@ export function buildPlan(raw, data) {
     plan.sales.push({ ...result.entry, warnings: result.warnings });
   }
 
+  const bankPayments = bankPaymentsByDocument(raw.mutations);
+  const basisCount = { paid: 0, none: 0, partial: 0, unreadable: 0 };
   for (const [kind, rows] of [['purchase', raw.purchases], ['receipt', raw.receipts]]) {
+    // Counts only (no names): what states and payments Moneybird sent, so a surprise in the real data is easy to see.
+    const stat = { group: kind === 'receipt' ? 'Bonnen' : 'Inkoopfacturen', total: 0, states: new Map(), withOwnPayments: 0, withBankPayments: 0, withoutPayments: 0 };
     for (const doc of rows ?? []) {
+      stat.total += 1;
+      const stateName = String(doc?.state ?? '') || '(leeg)';
+      stat.states.set(stateName, (stat.states.get(stateName) ?? 0) + 1);
+      const own = Array.isArray(doc?.payments) && doc.payments.length > 0;
+      const viaBank = bankPayments.has(String(doc?.id));
+      if (own) stat.withOwnPayments += 1;
+      if (viaBank) stat.withBankPayments += 1;
+      if (!own && !viaBank) stat.withoutPayments += 1;
       if (doc?.contact_id !== undefined && doc.contact_id !== null) supplierIds.add(String(doc.contact_id));
-      const result = mapExpense(doc, kind, { rates });
+      const result = mapExpense(doc, kind, { rates, bankPayments });
+      if (result.basis) basisCount[result.basis] += 1;
       if (result.skip) {
         skip(kind === 'receipt' ? 'Bonnen' : 'Inkoopfacturen', result.label, result.skip);
         continue;
@@ -364,6 +429,7 @@ export function buildPlan(raw, data) {
       }
       plan.expenses.push({ ...result.entry, warnings: result.warnings });
     }
+    plan.stats.push({ ...stat, states: [...stat.states].sort((a, b) => b[1] - a[1]) });
   }
   // Documents that were loaded earlier still count for linking bank lines.
   for (const entry of data.entries) {
@@ -393,7 +459,14 @@ export function buildPlan(raw, data) {
     plan.bank.push(result.line);
   }
 
-  if ((raw.receipts ?? []).some((r) => r?.state === 'saved')) plan.notes.push('Bonnen met de Moneybird-status "opgeslagen" zijn als betaald op de datum van de bon overgenomen.');
+  const savedTotal = basisCount.paid + basisCount.none + basisCount.partial + basisCount.unreadable;
+  if (savedTotal) {
+    plan.notes.push('Bij inkoopfacturen en bonnen met de Moneybird-status "opgeslagen" is de status zelf niet genoeg. Daar zijn de betalingen bekeken: de betalingen op het document zelf en de banktransacties die ernaar verwijzen.');
+    if (basisCount.paid) plan.notes.push(`${count(basisCount.paid, 'document', 'documenten')} met de status "opgeslagen" ${basisCount.paid === 1 ? 'is' : 'zijn'} als betaald overgenomen, op de laatste betaaldatum in Moneybird.`);
+    if (basisCount.none) plan.notes.push(`${count(basisCount.none, 'document', 'documenten')} met de status "opgeslagen" ${basisCount.none === 1 ? 'heeft' : 'hebben'} geen betaling in Moneybird en ${basisCount.none === 1 ? 'staat' : 'staan'} als nog niet betaald. Een betaling van vóór de begindatum of vanaf een niet gekozen rekening zie ik niet; koppel zo'n document later aan een bankregel.`);
+    if (basisCount.partial + basisCount.unreadable) plan.notes.push(`${count(basisCount.partial + basisCount.unreadable, 'document', 'documenten')} met de status "opgeslagen" ${basisCount.partial + basisCount.unreadable === 1 ? 'is' : 'zijn'} deels betaald of met een onleesbaar betaalbedrag; ${basisCount.partial + basisCount.unreadable === 1 ? 'dat staat' : 'die staan'} als nog niet betaald, met een aandachtspunt.`);
+    if (!raw.mutations?.length) plan.notes.push('Er zijn geen banktransacties opgehaald; daarom zijn alleen de betalingen op de documenten zelf meegeteld.');
+  }
   if (plan.expenses.length) plan.notes.push('Alle kosten staan onder de categorie "Overig" en 100% zakelijk. Pas dat per uitgave aan.');
   plan.notes.push('Foto\'s en PDF\'s van bonnen worden niet overgenomen.');
   return plan;

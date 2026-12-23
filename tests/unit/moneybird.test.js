@@ -3,10 +3,10 @@ import { describe, it } from 'node:test';
 import worker from '../../worker/src/index.js';
 import { cleanRelayUrl, createClient, fetchAdministration, fetchMutations, listAdministrations, listFinancialAccounts, MoneybirdError, periodEnd } from '../../src/js/bank/moneybird.js';
 import { applyPlan } from '../../src/js/domain/moneybird/apply.js';
-import { buildPlan, buildLines, dayOf, decimalToCents, quantityToHundredths } from '../../src/js/domain/moneybird/map.js';
+import { bankPaymentsByDocument, buildPlan, buildLines, dayOf, decimalToCents, mapExpense, paymentsOf, quantityToHundredths, readTaxRates } from '../../src/js/domain/moneybird/map.js';
 import { parseData } from '../../src/js/store/schema.js';
 import { fakeAppsScript, SCRIPT_URL } from '../helpers/fake-apps-script.js';
-import { mockMoneybird, MUTATIONS, TOKEN } from '../helpers/mock-moneybird.js';
+import { mockMoneybird, MUTATIONS, TAX_RATES, TOKEN } from '../helpers/mock-moneybird.js';
 import { dataWith, sale } from './helpers.js';
 
 const PROXY = 'https://lumika-test.example.workers.dev';
@@ -203,8 +203,9 @@ describe('Moneybird plan', () => {
     assert.deepEqual([paid.amount, paid.vatRate, paid.cat, paid.bizPct, paid.paidDate, paid.party, paid.desc, paid.status], [6050, 21, 'Overig', 100, '2026-10-12', 'Leverancier X', 'INK-1', undefined]);
     const open = plan.expenses.find((e) => e.src === 'moneybird:pi:6002');
     assert.deepEqual([open.amount, open.vatRate, open.status], [1090, 9, 'open']);
+    // A saved receipt with no payment anywhere in Moneybird is not paid (see "saved documents" below)
     const receipt = plan.expenses.find((e) => e.src === 'moneybird:rc:7001');
-    assert.deepEqual([receipt.party, receipt.paidDate, receipt.amount], ['Onbekend', '2026-10-15', 1210]);
+    assert.deepEqual([receipt.party, receipt.status, receipt.paidDate, receipt.amount], ['Onbekend', 'open', undefined, 1210]);
   });
 
   it('maps bank transactions without account numbers, and finds which invoice each paid', async () => {
@@ -270,6 +271,88 @@ describe('Moneybird plan', () => {
     const { data, plan } = await fetched();
     applyPlan(data, plan);
     assert.ok(!JSON.stringify([plan, data]).includes(TOKEN));
+  });
+});
+
+describe('saved documents are judged by their payments', () => {
+  const rates = readTaxRates(TAX_RATES);
+  const document = (extra = {}) => ({
+    id: '6100', contact_id: null, contact: null, reference: 'DOC-1', date: '2026-10-01', state: 'saved', currency: 'EUR',
+    total_price_excl_tax: '100.0', total_price_incl_tax: '121.0', payments: [],
+    details: [{ id: 'd1', tax_rate_id: '1', description: 'Dienst', amount_decimal: '1.0', total_price_excl_tax_with_discount: '100.0' }],
+    ...extra,
+  });
+  const map = (doc, bank = [], kind = 'purchase') => mapExpense(doc, kind, { rates, bankPayments: bankPaymentsByDocument(bank) });
+  const mutation = (payments, date = '2026-11-02') => ({ id: 'm1', date, amount: '-121.0', payments });
+
+  it('books a document that is paid in full as paid, on the last payment day', () => {
+    const own = map(document({ payments: [{ id: 'p1', price: '121.0', payment_date: '2026-10-20' }] }));
+    assert.deepEqual([own.entry.paidDate, own.entry.status, own.basis, own.warnings], ['2026-10-20', undefined, 'paid', []]);
+    const split = map(document({ payments: [{ id: 'p1', price: '60.5', payment_date: '2026-10-20' }, { id: 'p2', price: '60.5', payment_date: '2026-10-25' }] }));
+    assert.deepEqual([split.entry.paidDate, split.basis], ['2026-10-25', 'paid']);
+  });
+
+  it('uses a bank transaction that points to the document, and the day of the transaction when the payment has none', () => {
+    const viaBank = map(document(), [mutation([{ id: 'p9', invoice_type: 'Document', invoice_id: '6100', price: '121.0' }], '2026-11-02')]);
+    assert.deepEqual([viaBank.entry.paidDate, viaBank.basis], ['2026-11-02', 'paid']);
+    const other = map(document(), [mutation([{ id: 'p9', invoice_type: 'Document', invoice_id: '6999', price: '121.0' }])]);
+    assert.equal(other.basis, 'none');
+  });
+
+  it('counts a payment once when it is on the document and in the transaction', () => {
+    const doc = document({ payments: [{ id: 'p1', price: '60.5', payment_date: '2026-10-20' }] });
+    const twice = map(doc, [mutation([{ id: 'p1', invoice_type: 'Document', invoice_id: '6100', price: '60.5', payment_date: '2026-10-20' }])]);
+    assert.equal(twice.basis, 'partial');
+    assert.equal(paymentsOf(doc, bankPaymentsByDocument([mutation([{ id: 'p1', invoice_type: 'Document', invoice_id: '6100', price: '60.5' }])])).cents, 6050);
+  });
+
+  it('books a document without payments, or with too little, as not yet paid', () => {
+    const none = map(document());
+    assert.deepEqual([none.entry.status, none.entry.paidDate, none.basis, none.warnings], ['open', undefined, 'none', []]);
+    const partial = map(document({ payments: [{ id: 'p1', price: '60.5', payment_date: '2026-10-20' }] }));
+    assert.deepEqual([partial.entry.status, partial.basis], ['open', 'partial']);
+    assert.match(partial.warnings[0], /€ 60,50 van € 121,00/);
+    const unreadable = map(document({ payments: [{ id: 'p1', payment_date: '2026-10-20' }] }));
+    assert.deepEqual([unreadable.entry.status, unreadable.basis], ['open', 'unreadable']);
+    assert.match(unreadable.warnings[0], /niet te lezen/);
+  });
+
+  it('treats receipts the same way', () => {
+    const receipt = map(document({ payments: [{ id: 'p1', price: '121.0', payment_date: '2026-10-20' }] }), [], 'receipt');
+    assert.deepEqual([receipt.entry.paidDate, receipt.entry.src], ['2026-10-20', 'moneybird:rc:6100']);
+    assert.equal(map(document(), [], 'receipt').entry.status, 'open');
+  });
+
+  it('keeps the other states as they were, and names an unknown state', () => {
+    assert.equal(map(document({ state: 'paid', paid_at: '2026-10-12', payments: [] })).entry.paidDate, '2026-10-12');
+    assert.equal(map(document({ state: 'open' })).entry.status, 'open');
+    assert.match(map(document({ state: 'new' })).skip, /nog niet verwerkt/);
+    assert.match(map(document({ state: 'iets-nieuws' })).skip, /onbekende status "iets-nieuws"/);
+    assert.equal(map(document({ state: 'saved', revenue_invoice: true })).skip, 'een verkoopfactuur die als document is vastgelegd');
+  });
+
+  it('tells in the plan how many were judged how, and what Moneybird sent, without names', async () => {
+    const mock = mockMoneybird();
+    const client = createClient({ token: TOKEN, fetchImpl: direct(mock) });
+    const raw = await fetchAdministration(client, { administrationId: '1001', since: '2026-10-01', today: '2026-11-08', accountIds: ['501'], parts: { contacts: true, sales: true, purchases: true, bank: true } });
+    raw.purchases = [
+      ...raw.purchases,
+      document({ id: '6100', reference: 'GEHEIM-1', contact: { company_name: 'Geheime Leverancier BV' }, payments: [{ id: 'p1', price: '121.0', payment_date: '2026-10-20' }] }),
+      document({ id: '6101', reference: 'GEHEIM-2' }),
+      document({ id: '6102', reference: 'GEHEIM-3', payments: [{ id: 'p3', price: '10.0', payment_date: '2026-10-20' }] }),
+    ];
+    const plan = buildPlan(raw, dataWith());
+    const text = plan.notes.join('\n');
+    assert.match(text, /1 document met de status "opgeslagen" is als betaald overgenomen/);
+    assert.match(text, /2 documenten met de status "opgeslagen" hebben geen betaling/, 'the new one and the saved receipt of the mock');
+    assert.match(text, /1 document met de status "opgeslagen" is deels betaald/);
+    const purchases = plan.stats.find((s) => s.group === 'Inkoopfacturen');
+    assert.equal(purchases.total, 6);
+    assert.deepEqual(Object.fromEntries(purchases.states), { paid: 1, open: 1, new: 1, saved: 3 });
+    assert.equal(purchases.withBankPayments, 1);
+    assert.ok(!JSON.stringify(plan.stats).includes('GEHEIM') && !JSON.stringify(plan.stats).includes('Geheime'), 'the counts hold no names');
+    const none = buildPlan({ ...raw, mutations: [] }, dataWith());
+    assert.ok(none.notes.some((n) => /geen banktransacties opgehaald/.test(n)));
   });
 });
 

@@ -697,7 +697,9 @@ function sameFigures(name, actual, expected, tolerance) {
   const planText = flat(await page.locator('#view').innerText());
   check('moneybird: controlelijst toont de aantallen', planText.includes('3 verkoopfacturen') && planText.includes('3 uitgaven') && planText.includes('5 bankregels') && planText.includes('3 contacten'), planText.slice(0, 600));
   check('moneybird: overgeslagen onderdelen worden getoond', planText.includes('Overgeslagen ('));
-  await page.click('summary:has-text("Verkoopfacturen")');
+  check('moneybird: per groep staan de redenen met aantallen zichtbaar', flat(await page.locator('[data-group="Verkoopfacturen"]').innerText()).includes('1 × creditfactuur'), flat(await page.locator('[data-group="Verkoopfacturen"]').innerText()));
+  check('moneybird: aantallen van wat Moneybird meestuurde', (await page.locator('#view').innerText()).includes('Wat Moneybird meestuurde'));
+  await page.click('[data-group="Verkoopfacturen"] summary');
   const skippedText = flat(await page.locator('#view').innerText());
   check('moneybird: overgeslagen factuur met reden', skippedText.includes('Factuur 2026-0003') && skippedText.includes('meerdere btw-tarieven') && skippedText.includes('creditfactuur'), skippedText.slice(0, 800));
   check('moneybird: token is na het ophalen vergeten', (await page.locator('form[data-form=mbfetch]').count()) === 0);

@@ -77,10 +77,18 @@ function planView(mb) {
 
   const groups = new Map();
   for (const item of plan.skipped) groups.set(item.group, [...(groups.get(item.group) ?? []), item]);
+  // Per group first the reasons with their numbers (no names), then the lines themselves behind a click.
+  const reasonsOf = (items) => [...items.reduce((map, i) => map.set(i.reason, (map.get(i.reason) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
   const skipped = plan.skipped.length
     ? `<section class="sec"><h4>Overgeslagen (${plan.skipped.length})</h4><p class="hint">Dit is niet overgenomen, omdat het niet netjes in Lumika past. Er is niets gegokt. Zeg het als je iets hiervan wilt laten ondersteunen.</p>${[...groups]
-        .map(([group, items]) => `<details class="panel"><summary><b>${esc(group)}</b> (${items.length})</summary><ul class="implist">${items.map((i) => `<li><b>${esc(i.label)}</b><span class="sub">${esc(i.reason)}</span></li>`).join('')}</ul></details>`)
+        .map(([group, items]) => `<div class="panel" data-group="${esc(group)}"><p><b>${esc(group)}</b> (${items.length})</p><ul class="hint">${reasonsOf(items).map(([reason, n]) => `<li>${n} × ${esc(reason)}</li>`).join('')}</ul><details><summary>Toon de ${count(items.length, 'regel', 'regels')}</summary><ul class="implist">${items.map((i) => `<li><b>${esc(i.label)}</b><span class="sub">${esc(i.reason)}</span></li>`).join('')}</ul></details></div>`)
         .join('')}</section>`
+    : '';
+  const stats = plan.stats?.some((stat) => stat.total)
+    ? `<details class="panel"><summary><b>Wat Moneybird meestuurde</b> (alleen aantallen)</summary><ul class="hint">${plan.stats
+        .filter((stat) => stat.total)
+        .map((stat) => `<li><b>${esc(stat.group)}</b>: ${count(stat.total, 'document', 'documenten')}. Status: ${stat.states.map(([state, n]) => `${n} × ${esc(state)}`).join(', ')}. Betalingen: ${stat.withOwnPayments} met een betaling op het document zelf, ${stat.withBankPayments} met een betaling via een banktransactie, ${stat.withoutPayments} zonder betaling.</li>`)
+        .join('')}</ul></details>`
     : '';
 
   const notes = [
@@ -89,7 +97,7 @@ function planView(mb) {
     ...(plan.ignored.drafts ? [`${count(plan.ignored.drafts, 'conceptfactuur is', 'conceptfacturen zijn')} niet meegenomen.`] : []),
   ];
   const total = plan.sales.length + plan.expenses.length + plan.bank.length + plan.contacts.length;
-  return `<h4>Controlelijst: ${esc(mb.administration)}</h4><ul class="implist">${rows.join('')}</ul>${empty}${warnings}${skipped}
+  return `<h4>Controlelijst: ${esc(mb.administration)}</h4><ul class="implist">${rows.join('')}</ul>${empty}${warnings}${skipped}${stats}
     <ul class="hint">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
     <div class="btnrow"><button class="btn" type="button" data-act="mb-apply"${total ? '' : ' disabled'}>Boek dit in Lumika</button><button class="btn ghost" type="button" data-act="mb-reset">Opnieuw beginnen</button></div>`;
 }

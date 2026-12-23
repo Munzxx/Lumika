@@ -1,5 +1,17 @@
 # Wijzigingen
 
+## 9.1.1 (2026-12-23)
+
+Verbetering van de Moneybird-import, na de eerste echte keer (daarbij werden veel inkoopfacturen en bonnen overgeslagen). Bij de status "opgeslagen" zegt Moneybird niet of er is betaald, en daar sloeg Lumika documenten om over. Geen schemawijziging.
+
+### Veranderd
+
+- **Documenten met de status "opgeslagen" worden niet meer overgeslagen.** Lumika kijkt naar de betalingen: de betalingen op het document zelf en de banktransacties die ernaar verwijzen (elke betaling telt één keer). Is er in totaal minstens het totaalbedrag betaald, dan staat het document als **betaald**, op de laatste betaaldatum. Is er niets of te weinig betaald, dan staat het als **nog niet betaald** (bij deels betaald met een aandachtspunt, net als bij een onleesbaar betaalbedrag). Dit geldt voor inkoopfacturen en bonnen op dezelfde manier. Voorheen werd een opgeslagen bon altijd als betaald op de datum van de bon overgenomen; dat is dus veranderd.
+- Een betaling van vóór de begindatum of vanaf een niet gekozen rekening ziet Lumika alleen als die aan het document zelf hangt. Anders staat het document als nog niet betaald; koppel het later aan een bankregel. De controlelijst zegt dit en telt hoeveel documenten het betreft.
+- **Overgeslagen: per groep staan nu de redenen met aantallen** direct zichtbaar (bijvoorbeeld "12 × creditfactuur"), zonder namen. De regels zelf staan achter "Toon de regels".
+- **Nieuw: "Wat Moneybird meestuurde"** in de controlelijst: per groep het aantal documenten, de statussen en hoeveel een betaling hadden (alleen aantallen). Zo is te zien wat er in de echte gegevens zit.
+- Een onbekende status noemt nu de status in de reden.
+
 ## 9.1.0 (2026-12-22)
 
 Nieuw: **Moneybird laden zonder Cloudflare.** Weigert je browser een rechtstreekse verbinding met Moneybird, dan kun je nu een klein **Google-script** gebruiken dat in je eigen Google-account draait, in plaats van een Cloudflare-Worker. Geen schemawijziging (schema blijft 10).
