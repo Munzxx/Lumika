@@ -18,7 +18,7 @@ import { state } from './state.js';
 let token = ''; // memory only, see the top of this file
 
 export const moneybirdState = () =>
-  (state.moneybird ??= { busy: false, error: '', note: '', step: '', wait: 0, proxy: '', admins: null, accounts: {}, plan: null, administration: '' });
+  (state.moneybird ??= { busy: false, error: '', note: '', step: '', wait: 0, proxy: '', admins: null, accounts: {}, plan: null, administration: '', form: null });
 
 /** An address to show as an example: the Worker that is already used for bunq, if there is one. It is never used without being filled in. */
 export const suggestedProxy = () => loadLink()?.proxy || '';
@@ -78,6 +78,7 @@ export function submitMoneybirdConnect(form) {
     const admins = await listAdministrations(client);
     if (admins.length === 0) throw new MoneybirdError('request', 'Dit token geeft geen toegang tot een administratie.');
     m.admins = admins;
+    m.form = null;
     m.accounts = {};
     for (const admin of admins) {
       try {
@@ -108,6 +109,8 @@ export function submitMoneybirdFetch(form) {
   if (parts.bank && accountIds.length === 0) return { error: 'Kies minstens één bankrekening, of zet de banktransacties uit.' };
   const accounts = mb.accounts[administrationId] ?? [];
   if (parts.bank && accountIds.some((id) => accounts.find((a) => a.id === id)?.currency !== 'EUR')) return { error: 'Alleen rekeningen in euro worden ondersteund.' };
+  // Remember what was chosen: the page is redrawn while the fetch runs (and after a failure), and the form must show the same choices.
+  mb.form = { administration: administrationId, since, ...parts, accountIds };
   run(async (m) => {
     const raw = await fetchAdministration(clientFor(m), {
       administrationId, since, today: today(), accountIds, parts, onStep: (text) => { m.step = text; render(); },
@@ -151,13 +154,13 @@ export const MONEYBIRD_ACTIONS = {
   },
   'mb-forget': () => {
     token = '';
-    Object.assign(moneybirdState(), { admins: null, accounts: {}, error: '', note: 'Het token is vergeten.' });
+    Object.assign(moneybirdState(), { admins: null, accounts: {}, form: null, error: '', note: 'Het token is vergeten.' });
     render();
   },
   'mb-reset': () => {
     token = '';
     const mb = moneybirdState();
-    Object.assign(mb, { admins: null, accounts: {}, plan: null, error: '', note: '' });
+    Object.assign(mb, { admins: null, accounts: {}, plan: null, form: null, error: '', note: '' });
     render();
   },
 };

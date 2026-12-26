@@ -30,26 +30,29 @@ function connectForm(mb) {
 }
 
 function accountRows(mb) {
+  const chosen = mb.form?.accountIds;
   const rows = [];
   for (const admin of mb.admins) {
     for (const account of mb.accounts[admin.id] ?? []) {
       const euro = account.currency === 'EUR';
       const label = `${mb.admins.length > 1 ? `${admin.name}: ` : ''}${account.name}${account.last4 ? ` …${account.last4}` : ''}${euro ? '' : ` (${account.currency || 'valuta onbekend'}, niet ondersteund)`}`;
-      rows.push(`<label class="f check full"><input type="checkbox" name="account" value="${esc(account.id)}"${euro ? ' checked' : ' disabled'}><span>${esc(label)}</span></label>`);
+      rows.push(`<label class="f check full"><input type="checkbox" name="account" value="${esc(account.id)}"${euro ? (!chosen || chosen.includes(account.id) ? ' checked' : '') : ' disabled'}><span>${esc(label)}</span></label>`);
     }
   }
   return rows.length ? `<fieldset class="full"><legend>Bankrekeningen</legend>${rows.join('')}</fieldset>` : '<p class="hint full">Er zijn geen bankrekeningen gevonden (of het token mag geen bankgegevens lezen). Banktransacties worden dan niet opgehaald.</p>';
 }
 
 function fetchForm(mb) {
-  const admins = opt(mb.admins.map((a) => [a.id, a.name]), mb.admins[0].id);
+  // After a fetch was started the form shows what was chosen, not the defaults (see submitMoneybirdFetch).
+  const chosen = mb.form ?? { administration: mb.admins[0].id, since: defaultMoneybirdSince(), contacts: true, sales: true, purchases: true, bank: true };
+  const admins = opt(mb.admins.map((a) => [a.id, a.name]), chosen.administration);
   return `<form class="form" data-form="mbfetch" novalidate>
     ${selectField('Administratie', 'administration', admins)}
-    <label class="f"><span>Vanaf</span><input type="date" name="since" value="${esc(defaultMoneybirdSince())}"></label>
-    ${checkField('Contacten', 'contacts', true, true)}
-    ${checkField('Verkoopfacturen', 'sales', true, true)}
-    ${checkField('Inkoopfacturen en bonnen (kosten)', 'purchases', true, true)}
-    ${checkField('Banktransacties', 'bank', true, true)}
+    <label class="f"><span>Vanaf</span><input type="date" name="since" value="${esc(chosen.since)}"></label>
+    ${checkField('Contacten', 'contacts', chosen.contacts, true)}
+    ${checkField('Verkoopfacturen', 'sales', chosen.sales, true)}
+    ${checkField('Inkoopfacturen en bonnen (kosten)', 'purchases', chosen.purchases, true)}
+    ${checkField('Banktransacties', 'bank', chosen.bank, true)}
     ${accountRows(mb)}
     <p class="err" role="alert" hidden></p>
     <div class="actions"><button class="btn" type="submit"${mb.busy ? ' disabled' : ''}>Haal op uit Moneybird</button><button class="btn ghost" type="button" data-act="mb-forget"${mb.busy ? ' disabled' : ''}>Vergeet token</button></div></form>`;

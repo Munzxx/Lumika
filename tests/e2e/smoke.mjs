@@ -668,7 +668,9 @@ function sameFigures(name, actual, expected, tolerance) {
 {
   const mock = mockMoneybird();
   const { context, page } = await open();
+  let gate = null; // while set, Moneybird "does not answer yet", so the page can be inspected in the middle of a fetch
   await page.route('https://moneybird.com/**', async (route) => {
+    if (gate) await gate;
     const req = route.request();
     const response = await mock.handle(new Request(req.url(), { method: req.method(), headers: req.headers() }));
     await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
@@ -730,7 +732,16 @@ function sameFigures(name, actual, expected, tolerance) {
   await submit(page, 'mbconnect');
   await page.waitForSelector('form[data-form=mbfetch]');
   await page.fill('form[data-form=mbfetch] [name=since]', '2026-10-01');
+  await page.uncheck('form[data-form=mbfetch] [name=contacts]');
+  let release;
+  gate = new Promise((resolve) => { release = resolve; });
   await submit(page, 'mbfetch');
+  await page.waitForSelector('form[data-form=mbfetch] button[type=submit][disabled]');
+  check('moneybird: tijdens het ophalen blijft de gekozen datum staan', (await page.locator('form[data-form=mbfetch] [name=since]').inputValue()) === '2026-10-01');
+  check('moneybird: tijdens het ophalen blijven de vinkjes staan', !(await page.locator('form[data-form=mbfetch] [name=contacts]').isChecked()) && (await page.locator('form[data-form=mbfetch] [name=sales]').isChecked()));
+  check('moneybird: tijdens het ophalen blijft de gekozen rekening staan', await page.locator('input[name=account][value="501"]').isChecked());
+  gate = null;
+  release();
   await page.waitForFunction(() => document.body.innerText.includes('Er is niets nieuws om te boeken'));
   check('moneybird: opnieuw laden boekt niets dubbel', flat(await page.locator('#view').innerText()).includes('staan al in Lumika'));
   check('moneybird: tweede keer geen boekknop', await page.locator('[data-act=mb-apply]').isDisabled());

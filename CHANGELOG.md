@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 9.1.2 (2026-12-26)
+
+Kleine verbetering van het Moneybird-ophaalformulier. Geen schemawijziging.
+
+### Opgelost
+
+- **Het formulier sprong terug naar de standaardwaarden** (begindatum 1 januari vorig jaar, alle vinkjes aan, alle rekeningen aan) zodra je op "Haal op uit Moneybird" klikte. Er werd wel met je keuze opgehaald, maar het scherm liet het niet zien. Het formulier onthoudt nu de gekozen administratie, begindatum, onderdelen en bankrekeningen, tijdens het ophalen en ook na een mislukte poging. Na "Vergeet token" of "Opnieuw beginnen" staan de standaardwaarden er weer.
+
 ## 9.1.1 (2026-12-23)
 
 Verbetering van de Moneybird-import, na de eerste echte keer (daarbij werden veel inkoopfacturen en bonnen overgeslagen). Bij de status "opgeslagen" zegt Moneybird niet of er is betaald, en daar sloeg Lumika documenten om over. Geen schemawijziging.
