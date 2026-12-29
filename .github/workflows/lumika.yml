@@ -43,8 +43,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      # Only the one page is published: dist/index.html, with nothing else next to it.
-      - run: mkdir site && cp dist/index.html site/index.html
+      # Only the page and the assistant's engine file are published: dist/index.html and dist/ai/engine.js.
+      - run: mkdir -p site/ai && cp dist/index.html site/index.html && cp dist/ai/engine.js site/ai/engine.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

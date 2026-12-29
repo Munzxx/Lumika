@@ -6,6 +6,7 @@ import { buildContext } from './context.js';
 import { $, $$ } from './dom.js';
 import { state } from './state.js';
 import { chipHtml, syncBanners } from './sync.js';
+import { viewAssistant } from './views/ai.js';
 import { viewContacts } from './views/contacts.js';
 import { hydratePhotos } from './photo-dom.js';
 import { viewExpenses } from './views/expenses.js';
@@ -34,6 +35,7 @@ const CORE_VIEWS = {
   prive: viewPrive,
   bank: viewBank,
   import: viewImport,
+  assistent: viewAssistant,
   resultaat: viewResultaat,
   balans: viewBalans,
   beginbalans: viewBeginbalans,

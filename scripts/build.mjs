@@ -2,6 +2,7 @@
 //   dist/index.html            full HTML document, for any static host
 //   dist/lumika.artifact.html  page fragment, for publishing as a Claude artifact
 //   dist/vault-lab/index.html  separate test page for the encrypted vault (not part of the app)
+//   dist/ai/engine.js          the model engine of the assistant (WebLLM), loaded only when the assistant is turned on
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -55,8 +56,8 @@ const fragment = template
   .replace('/* @script */', () => script)
   .replaceAll('@version@', pkg.version);
 
-// The standalone page only talks to Google (sign-in, the user's own Drive and sending mail through Gmail), to the user's own Worker
-// and to Moneybird (reading, when the person loads an administration).
+// The standalone page only talks to Google (sign-in, the user's own Drive and sending mail through Gmail), to the user's own Worker,
+// to Moneybird (reading, when the person loads an administration) and, when the assistant is on, to the places its model is downloaded from.
 // Everything else is refused by the browser, so a mistake or a bad dependency cannot send data anywhere else.
 // The script is allowed by its hash, not by 'unsafe-inline'. Inline styles stay allowed: the markup uses style attributes.
 const inlineScript = /<script>([\s\S]*)<\/script>/.exec(fragment)?.[1];
@@ -64,11 +65,13 @@ if (inlineScript === undefined) throw new Error('No inline script found to hash 
 const scriptHash = createHash('sha256').update(inlineScript).digest('base64');
 const csp = [
   "default-src 'none'",
-  `script-src 'sha256-${scriptHash}' https://accounts.google.com/gsi/client`,
+  // 'self' is for the assistant's engine file (dist/ai/engine.js, next to the page); 'wasm-unsafe-eval' lets it run its compiled model code.
+  `script-src 'sha256-${scriptHash}' 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client`,
   "style-src 'unsafe-inline' https://accounts.google.com/gsi/style",
   'font-src data:',
   "img-src 'self' data: blob:",
-  'connect-src https://www.googleapis.com https://gmail.googleapis.com https://accounts.google.com/gsi/ https://*.workers.dev https://moneybird.com https://script.google.com https://script.googleusercontent.com',
+  // huggingface.co, hf.co and raw.githubusercontent.com: where the assistant's model files and its compiled model code come from (download only).
+  'connect-src https://www.googleapis.com https://gmail.googleapis.com https://accounts.google.com/gsi/ https://*.workers.dev https://moneybird.com https://script.google.com https://script.googleusercontent.com https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com',
   'frame-src https://accounts.google.com/gsi/',
   "form-action 'none'",
   "base-uri 'none'",
@@ -107,3 +110,18 @@ const labPage = (await read('src/lab/vault-lab.html')).replace('/* @script */', 
 await mkdir(join(root, 'dist/vault-lab'), { recursive: true });
 await writeFile(join(root, 'dist/vault-lab/index.html'), labPage);
 console.log(`Built vault test page: ${(labPage.length / 1024).toFixed(0)} kB`);
+
+// The assistant's engine: WebLLM in its own file, as an ES module the page imports on demand.
+const engine = await build({
+  entryPoints: [join(root, 'src/ai/engine.js')],
+  bundle: true,
+  format: 'esm',
+  target: 'es2022',
+  minify: true,
+  write: false,
+  legalComments: 'none',
+  logLevel: 'warning',
+});
+await mkdir(join(root, 'dist/ai'), { recursive: true });
+await writeFile(join(root, 'dist/ai/engine.js'), engine.outputFiles[0].text);
+console.log(`Built assistant engine: ${(engine.outputFiles[0].text.length / 1024).toFixed(0)} kB`);

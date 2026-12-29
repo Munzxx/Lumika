@@ -1,5 +1,6 @@
 import { handleClick, readRestoreFile } from './actions.js';
 import { onWidgetToggle } from './dashboard.js';
+import { onAiField } from './ai.js';
 import { handleImportChange, readImportFiles } from './importer.js';
 import { fillCustomer } from './invoices.js';
 import { chooseLogo } from './logo.js';
@@ -47,6 +48,10 @@ export function registerEvents() {
   });
   document.addEventListener('change', (event) => {
     const target = event.target;
+    if (target.matches('[data-ai]')) {
+      onAiField(target);
+      return;
+    }
     if (target.matches('[data-yr]')) {
       state.year = Number(target.value);
       state.selected = [];

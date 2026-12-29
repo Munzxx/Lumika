@@ -15,6 +15,7 @@ import { blobToDataUrl, clearPhotos, dataUrlToBlob, getPhoto, pruneToIds, putPho
 import { clearLink } from '../store/bank-link.js';
 import { store } from '../store/instance.js';
 import { BANK_ACTIONS } from './bank.js';
+import { AI_ACTIONS } from './ai.js';
 import { MONEYBIRD_ACTIONS } from './moneybird.js';
 import { IMPORT_ACTIONS } from './importer.js';
 import { buildContext } from './context.js';
@@ -150,6 +151,7 @@ const ACTIONS = {
   ...IMPORT_ACTIONS,
   ...BANK_ACTIONS,
   ...MONEYBIRD_ACTIONS,
+  ...AI_ACTIONS,
   ...TX_ACTIONS,
   ...DASHBOARD_ACTIONS,
   ...REPORT_ACTIONS,

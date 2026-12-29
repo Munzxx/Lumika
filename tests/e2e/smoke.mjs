@@ -1907,6 +1907,155 @@ function sameFigures(name, actual, expected, tolerance) {
   }
 }
 
+// --- 5f. The assistant (the page against a made-up engine; the real engine file is only checked on a device without WebGPU) ------
+{
+  const company = { name: 'Testbedrijf', kvk: '12345678', btw: 'NL000000000B01', street: 'Teststraat 1', city: '1234 AB Teststad', email: 'info@example.com', iban: 'NL00TEST0000000000', invoiceNote: '', kor: false, payDays: 14, autoNumber: true, reservePct: 0, lastBackup: 0, modules: {} };
+  const exp = (id, party, desc, amount, extra = {}) => ({ id, type: 'exp', date: '2026-10-05', party, desc, amount, vatRate: 21, cat: 'Overig', bizPct: 100, receipt: true, createdAt: 1, x: {}, ...extra });
+  const bankLine = (id, name, desc, amount, status = 'open') => ({ id, key: `k:${id}`, date: '2026-10-12', amount, name, desc, status, note: status === 'other' ? 'x' : '', entryIds: [] });
+  const seed = {
+    schemaVersion: 9, setup: true, demo: false, company, contacts: [],
+    entries: [
+      exp('x1', 'Shopify', 'Abonnement oktober', 3900),
+      exp('x2', 'Esso', 'Tanken', 5000),
+      { id: 'i1', type: 'inc', date: '2026-10-03', party: 'Klant', desc: 'Werk', amount: 100_00, vatRate: 21, number: '', status: 'paid', paidDate: '2026-10-04', due: '', createdAt: 1, x: {} },
+    ],
+    recurring: [],
+    bankLines: [bankLine('l1', 'Google Ireland', 'Advertenties NL91ABNA0417164300 factuur 5551234567', -12100), bankLine('l2', 'Eigen rekening', 'Overboeking', -5000, 'other')],
+    importRules: [], receipts: [], vatPayments: [], deleted: [], moduleData: {}, opening: { date: '', bank: 0, fixedAssets: 0, otherReceivables: 0, vat: 0, debts: 0 },
+  };
+  const initFor = (data) => `if (!localStorage.getItem('lumika.data')) localStorage.setItem('lumika.data', ${JSON.stringify(JSON.stringify(data))});`;
+  // The made-up engine has the same functions as src/ai/engine.js; it keeps what it was asked in window.__ai.
+  const fakeEngine = (preflight = '{ ok: true }') => `
+    window.__ai = { prompts: [], loaded: 0, removed: 0 };
+    const pick = (line) => (/Shopify/.test(line) ? 'Software en abonnementen' : /Esso/.test(line) ? 'Reis en vervoer' : 'Marketing');
+    export async function preflight() { return ${preflight}; }
+    export async function isCached() { return false; }
+    export async function load({ modelId, onProgress }) { window.__ai.loaded += 1; window.__ai.model = modelId; onProgress({ progress: 0.5, text: 'Half klaar' }); onProgress({ progress: 1, text: 'Klaar' }); }
+    export async function complete({ system, user, schema }) {
+      window.__ai.prompts.push({ system, user, schema: Boolean(schema) });
+      if (schema) return JSON.stringify({ results: user.split('\\n').map((line, nr) => ({ nr, soort: pick(line), btw: 21 })) });
+      return 'Je winst is € 150,00.';
+    }
+    export function interrupt() {}
+    export async function unload() {}
+    export async function removeModel() { window.__ai.removed += 1; }`;
+  const js = (body) => ({ status: 200, contentType: 'text/javascript', body });
+  const engineRequests = [];
+
+  {
+    const { context, page } = await open({ init: initFor(seed) });
+    await page.route('**/ai/engine.js', (route) => {
+      engineRequests.push(route.request().url());
+      return route.fulfill(js(fakeEngine()));
+    });
+    await go(page, 'assistent');
+    check('assistent: pagina met uitleg en zonder dat de engine geladen is', flat(await page.locator('#view').innerText()).includes('op je eigen apparaat draait') && engineRequests.length === 0);
+    check('assistent: staat als knop rechtsboven', (await page.locator('#topright a[href="#assistent"]').count()) === 1);
+    check('assistent: kleine model is de standaard', (await page.locator('[data-ai=model]').inputValue()).startsWith('Qwen2.5-1.5B'));
+    await page.click('[data-act=ai-on]');
+    await page.waitForSelector('[data-act=ai-download]');
+    check('assistent: eerst toestemming om te downloaden, met de herkomst genoemd', flat(await page.locator('#view').innerText()).includes('huggingface.co') && flat(await page.locator('#view').innerText()).includes('raw.githubusercontent.com'));
+    eq('assistent: de engine is één keer opgehaald', engineRequests.length, 1);
+    await page.click('[data-act=ai-download]');
+    await page.waitForSelector('[data-act=ai-scan]');
+    eq('assistent: model geladen met de gekozen naam', await page.evaluate(() => window.__ai.model), 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC');
+
+    await page.click('[data-act=ai-scan]');
+    await page.waitForSelector('form[data-form=aiapply]');
+    const listText = flat(await page.locator('form[data-form=aiapply]').innerText());
+    check('assistent: voorstellen voor twee uitgaven en een betaling', (await page.locator('form[data-form=aiapply] li').count()) === 3, listText);
+    eq('assistent: soort voor Shopify', await page.locator('[data-ai=cat][data-key="exp:x1"]').inputValue(), 'Software en abonnementen');
+    eq('assistent: soort voor Esso', await page.locator('[data-ai=cat][data-key="exp:x2"]').inputValue(), 'Reis en vervoer');
+    eq('assistent: soort voor de betaling', await page.locator('[data-ai=cat][data-key="bank:l1"]').inputValue(), 'Marketing');
+    check('assistent: een bestaande uitgave krijgt geen btw-keuze, een betaling wel', (await page.locator('[data-ai=vat][data-key="exp:x1"]').count()) === 0 && (await page.locator('[data-ai=vat][data-key="bank:l1"]').count()) === 1);
+    check('assistent: niets is vooraf aangevinkt', (await page.locator('[data-ai=pick]:checked').count()) === 0);
+    const prompts = await page.evaluate(() => window.__ai.prompts);
+    const sent = prompts.map((p) => `${p.system}\n${p.user}`).join('\n');
+    check('assistent: het model kreeg geen rekeningnummer of lang nummer', !/NL91|ABNA|5551234567/.test(sent) && sent.includes('Google Ireland'), sent);
+    check('assistent: het model kreeg een schema met de toegestane soorten', prompts.every((p) => p.schema === true));
+    check('assistent: er is nog niets veranderd', (await stored(page)).entries.filter((e) => e.type === 'exp').every((e) => e.cat === 'Overig') && (await stored(page)).entries.length === 3);
+
+    await page.click('[data-act=ai-pick-all]');
+    await page.click('[data-ai=pick][data-key="exp:x2"]'); // Esso off again
+    await page.selectOption('[data-ai=cat][data-key="exp:x1"]', 'Inkoop en materiaal');
+    await page.selectOption('[data-ai=vat][data-key="bank:l1"]', '9');
+    await submit(page, 'aiapply');
+    const banner = flat(await page.locator('#banner').innerText());
+    check('assistent: bevestiging noemt wat er gaat gebeuren', banner.includes('de soort van één uitgave aanpassen') && banner.includes('één betaling als uitgave boeken'), banner);
+    check('assistent: voor de bevestiging is nog niets veranderd', (await stored(page)).entries.length === 3);
+    await page.click('[data-act=pending-yes]');
+    await page.waitForTimeout(100);
+    const after = await stored(page);
+    eq('assistent: gekozen soort voor Shopify is overgenomen', after.entries.find((e) => e.id === 'x1').cat, 'Inkoop en materiaal');
+    eq('assistent: Esso is niet aangeraakt', after.entries.find((e) => e.id === 'x2').cat, 'Overig');
+    const booked = after.entries.find((e) => e.type === 'exp' && e.id !== 'x1' && e.id !== 'x2');
+    check('assistent: de betaling is geboekt met het bankbedrag, de soort en de gekozen btw', booked && booked.amount === 12100 && booked.cat === 'Marketing' && booked.vatRate === 9, JSON.stringify(booked));
+    eq('assistent: de bankregel is gekoppeld', after.bankLines.find((l) => l.id === 'l1').status, 'linked');
+    check('assistent: de overgenomen voorstellen staan niet meer in de lijst', (await page.locator('form[data-form=aiapply] li').count()) === 1);
+    check('assistent: melding van wat er is gedaan', flat(await page.locator('#view').innerText()).includes('1 soort aangepast, 1 betaling geboekt'));
+
+    await page.fill('form[data-form=aiask] [name=question]', 'Wat is mijn winst?');
+    await submit(page, 'aiask');
+    await page.waitForSelector('[data-ai-answer]');
+    const answerText = flat(await page.locator('[data-ai-answer]').innerText());
+    check('assistent: antwoord met de vraag erbij', answerText.includes('Wat is mijn winst?') && answerText.includes('Je winst is € 150,00.'), answerText);
+    await page.click('[data-ai-answer] summary');
+    check('assistent: de cijfers van Lumika staan onder het antwoord', flat(await page.locator('[data-ai-answer]').innerText()).includes('Omzet 2026 (zonder btw): € 100,00'));
+    const asked = (await page.evaluate(() => window.__ai.prompts)).at(-1);
+    check('assistent: de vraag ging met de cijfers mee, zonder schema', asked.user.startsWith('Cijfers:') && asked.user.includes('Vraag: Wat is mijn winst?') && asked.schema === false);
+
+    await page.click('[data-act=ai-remove]');
+    check('assistent: verwijderen vraagt eerst om bevestiging', flat(await page.locator('#banner').innerText()).includes('van dit apparaat verwijderd'));
+    await page.click('[data-act=pending-yes]');
+    await page.waitForSelector('[data-act=ai-on]');
+    eq('assistent: model is verwijderd', await page.evaluate(() => window.__ai.removed), 1);
+    await context.close();
+  }
+
+  {
+    const { context, page } = await open({ init: initFor(seed) });
+    await page.route('**/ai/engine.js', (route) => route.fulfill(js(fakeEngine("{ ok: false, reason: 'no-webgpu' }"))));
+    await go(page, 'assistent');
+    await page.click('[data-act=ai-on]');
+    await page.waitForSelector('.err');
+    check('assistent: zonder WebGPU een duidelijke melding en geen knop om te downloaden', flat(await page.locator('#view .err').innerText()).includes('WebGPU') && (await page.locator('[data-act=ai-download]').count()) === 0);
+    await context.close();
+  }
+
+  {
+    const { context, page } = await open({ init: initFor(seed) });
+    await page.route('**/ai/engine.js', (route) => route.fulfill({ status: 404, body: 'nee' }));
+    await go(page, 'assistent');
+    await page.click('[data-act=ai-on]');
+    await page.waitForSelector('.err');
+    check('assistent: zonder enginebestand (demo) een duidelijke melding', flat(await page.locator('#view .err').innerText()).includes('alleen in de echte Lumika-app'));
+    await context.close();
+  }
+
+  {
+    // The real engine file, as built: it must load under the page's own security rules and report what the device can do.
+    const { context, page } = await open({ init: initFor(seed) });
+    await page.route('**/ai/engine.js', (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: readFileSync(join(root, 'dist', 'ai', 'engine.js')) }));
+    await go(page, 'assistent');
+    await page.click('[data-act=ai-on]');
+    await page.waitForSelector('.err, [data-act=ai-download]', { timeout: 20000 });
+    const text = flat(await page.locator('#view').innerText());
+    check('assistent: de echte engine laadt in de browser en meldt wat dit apparaat kan', /WebGPU|grafische chip/.test(text) || text.includes('huggingface.co'), text.slice(0, 300));
+    await context.close();
+  }
+
+  {
+    const { context, page } = await open({ viewport: { width: 390, height: 844 }, init: initFor(seed) });
+    await page.click('[data-act=sheet-more]');
+    check('assistent: staat onder Meer op een telefoon', (await page.locator('#sheet a', { hasText: 'Assistent' }).count()) === 1);
+    await go(page, 'assistent');
+    check('assistent telefoon: zonder horizontaal scrollen', (await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1);
+    await context.close();
+  }
+  const csp = /Content-Security-Policy" content="([^"]*)"/.exec(appHtml.toString())?.[1] ?? '';
+  check('assistent: de beveiligingsregels staan alleen de modelbronnen toe, nergens anders', csp.includes("script-src 'sha256-") && csp.includes("'self'") && csp.includes('https://huggingface.co') && !csp.includes("'unsafe-eval'") && !csp.includes('worker-src') && csp.includes("default-src 'none'"), csp);
+}
+
 // --- 6. Whole-app sanity ------------------------------------------------------------------------
 eq('geen scriptfouten in de browser', pageErrors.join(' | '), '');
 

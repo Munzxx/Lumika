@@ -37,6 +37,7 @@ export function mainMenu(ctx) {
 }
 
 const bellIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V11a6 6 0 1 1 12 0v6l1.5 2h-15z"/><path d="M10 21h4"/></svg>';
+const sparkIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4l1.8 4.6L16.5 10l-4.7 1.4L10 16l-1.8-4.6L3.5 10l4.7-1.4z"/><path d="M18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9z"/></svg>';
 const lockIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 const gearIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg>';
 
@@ -46,5 +47,6 @@ export function topRight(ctx) {
   const lock = store.mode === 'vault' ? `<button class="iconlink" type="button" data-act="vault-lock" aria-label="Vergrendelen" title="Vergrendelen" style="background:none;border:0;cursor:pointer;color:inherit">${lockIcon}</button>` : '';
   return `${name ? `<span class="who" title="${esc(name)}">${esc(name)}</span>` : ''}${chipHtml()}${lock}
     <details class="dd bell"><summary aria-label="Meldingen${items.length ? `, ${items.length}` : ''}">${bellIcon}${items.length ? `<span class="badge">${items.length}</span>` : ''}</summary><div class="ddmenu right wide"><b class="ddtitle">Meldingen</b>${attentionList(items)}</div></details>
+    <a class="iconlink" href="#assistent" aria-label="Assistent" title="Assistent"${ctx.state.route === 'assistent' ? ' aria-current="page"' : ''}>${sparkIcon}</a>
     <a class="iconlink" href="#instellingen" aria-label="Instellingen"${ctx.state.route === 'instellingen' ? ' aria-current="page"' : ''}>${gearIcon}</a>`;
 }

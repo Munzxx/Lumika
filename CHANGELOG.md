@@ -1,5 +1,26 @@
 # Wijzigingen
 
+## 10.0.0 (2026-12-29)
+
+Nieuwe functie: de **assistent**. Een klein AI-model dat op je eigen apparaat draait (in de browser, met WebGPU), zonder abonnement of sleutel. Geen schemawijziging.
+
+### Nieuw
+
+- **Pagina Assistent** (sterretje rechtsboven; op een telefoon onder Meer). Standaard uit. Pas na je klik wordt er iets geladen. Je kiest een model (Klein of Beter, beide Qwen2.5 van 4 bit), krijgt eerst te zien wat er gedownload wordt en waarvandaan, en bevestigt. Het model blijft in je browser bewaard; "Verwijder het model van dit apparaat" haalt het weg.
+- **Voorstellen**: de assistent kijkt naar uitgaven met de soort Overig (stelt een soort voor; het btw-tarief blijft zoals het is) en naar betalingen van de bank zonder boeking (stelt soort en btw-tarief voor voor een nieuwe uitgave). Je ziet per regel een keuzelijst met de voorgestelde soort, past die aan waar nodig, vinkt aan wat je wilt en bevestigt. Er verandert niets zonder die bevestiging. Wat intussen veranderd is (een soort die je zelf hebt gezet, een betaling die al gekoppeld is) wordt overgeslagen en nooit overschreven. Een betaling wordt geboekt met precies het bankbedrag en gekoppeld.
+- **Vragenvak**: een vraag over je cijfers. Lumika rekent de cijfers zelf uit (dezelfde berekeningen als het dashboard en de rapporten: omzet, kosten, winst, btw per kwartaal, kosten per soort, openstaande facturen en uitgaven) en geeft ze mee. Het model verwoordt alleen. Onder het antwoord staan de cijfers die Lumika meegaf, zodat je kunt controleren.
+- Wat het model te zien krijgt: alleen leverancier of tegenpartij, omschrijving en bedrag van een regel, met rekeningnummers, e-mailadressen, links en lange cijferreeksen eruit gehaald. Het antwoord van het model wordt streng gecontroleerd: een soort die niet in de lijst staat of een onbekend btw-tarief wordt weggelaten, niet gerepareerd. Het model wordt met een schema aan de toegestane soorten gebonden.
+
+### Beveiliging
+
+- Het model en zijn bibliotheek (WebLLM, vaste versie) zitten als eigen bestand bij Lumika (`ai/engine.js`) en worden alleen geladen als je de assistent aanzet. Er wordt geen script van een andere site geladen.
+- De engine draait in de pagina zelf en niet in een worker, zodat de beveiligingsregels (CSP) van de pagina ook daarvoor gelden. Nieuw in die regels: `'self'` en `'wasm-unsafe-eval'` voor scripts, en voor verbindingen `huggingface.co`, `*.huggingface.co`, `*.hf.co` en `raw.githubusercontent.com`: daar komen de modelbestanden en de bijbehorende programmacode vandaan (alleen downloaden). Blokkeert de beveiliging toch een verbinding, dan toont de assistent de naam van de site en de regel, zodat die goed gezet kan worden.
+- Alleen op een apparaat met WebGPU en een grafische chip. Anders meldt de pagina dat. In de demo (het Claude-artifact) werkt de assistent niet, omdat het enginebestand daar niet bij zit.
+
+### Niet getest
+
+- Het echte model is niet in de testomgeving gedraaid (geen grafische chip, geen toegang tot de modelsites). De tests gebruiken een nagemaakte engine met dezelfde functies, en laden het echte enginebestand alleen om te zien dat het onder de beveiligingsregels laadt en meldt wat het apparaat kan. De eerste echte test is die op een computer met Chrome of Edge.
+
 ## 9.1.2 (2026-12-26)
 
 Kleine verbetering van het Moneybird-ophaalformulier. Geen schemawijziging.

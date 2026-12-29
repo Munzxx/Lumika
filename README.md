@@ -40,6 +40,10 @@ Op de pagina *Bonnen* maak je een foto van een bon of factuur (op je telefoon oo
 
 Op de pagina *Importeren* kun je je boekhouding uit Moneybird laden: contacten, verkoopfacturen, inkoopfacturen en bonnen (als uitgaven) en banktransacties. Je maakt in Moneybird een persoonlijk API-token (rechten: verkoopfacturen, documenten, bank, instellingen) en plakt het in Lumika. Het token blijft in het geheugen van de pagina en is na het ophalen vergeten; Lumika leest alleen. Je krijgt eerst een controlelijst, met wat er is overgeslagen en waarom. Opnieuw laden boekt niets dubbel. Verwijder het token in Moneybird als je klaar bent. Weigert je browser de verbinding, maak dan je eigen doorgeefadres: een klein Google-script in je eigen Google-account (geen kosten, geen Cloudflare) of een Worker (`worker/README.md`).
 
+## Assistent
+
+Op de pagina *Assistent* (sterretje rechtsboven) zet je een klein AI-model aan dat op je eigen apparaat draait, in de browser (WebGPU, bijvoorbeeld Chrome of Edge op een computer). Het model wordt eenmalig gedownload en je gegevens gaan nergens heen. De assistent stelt een soort en btw-tarief voor bij uitgaven met de soort Overig en bij betalingen zonder boeking, en beantwoordt vragen over je cijfers. Jij kiest per regel en bevestigt; bedragen rekent Lumika zelf uit. Een klein model kan zich vergissen, dus controleer wat het voorstelt.
+
 ## Bankkoppeling (bunq)
 
 Op de pagina *Importeren* kun je je bunq-transacties direct ophalen. Daarvoor zet je eenmalig een klein gratis programma online (de Worker, zie `worker/README.md`) en maak je in de bunq-app een API-sleutel. Je sleutels blijven in je browser; de Worker bewaart niets. Lumika leest alleen mee. De opgehaalde transacties komen in de controlelijst; er wordt niets geboekt voordat jij dat bevestigt.
